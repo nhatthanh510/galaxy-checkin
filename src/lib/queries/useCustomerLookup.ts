@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import type { Customer, CustomerRow } from '../../types'
 import { getSupabase } from '../supabase'
 import { mapCustomer } from './mappers'
@@ -20,20 +20,47 @@ export function useCustomerLookup() {
   })
 }
 
-// Kiosk pre-flight: has this customer already checked in today? Called after a
-// known-customer lookup so the phone screen can stop a repeat visit before the
-// reward step (where redeeming would spend points on a visit that create_checkin
-// then rejects). Backed by the customer_checked_in_today SECURITY DEFINER RPC.
-export function useCheckedInToday() {
-  return useMutation<boolean, Error, string>({
-    mutationFn: async (customerId: string) => {
-      const { data, error } = await getSupabase().rpc('customer_checked_in_today', {
-        p_customer_id: customerId,
-        // Local day boundary (tablet timezone), matching the check-in guard.
-        p_day_start: startOfLocalDayISO(),
-      })
-      if (error) throw error
-      return Boolean(data)
-    },
+// Today's status for a known customer: when they checked in today (null if they
+// haven't), and whether they already took a reward today (one per visit).
+export interface TodayStatus {
+  checkedInAt: string | null
+  rewardUsedToday: boolean
+}
+
+interface TodayStatusRow {
+  checked_in_at: string | null
+  reward_used_today: boolean
+}
+
+async function fetchTodayStatus(customerId: string): Promise<TodayStatus> {
+  const { data, error } = await getSupabase().rpc('customer_today_status', {
+    p_customer_id: customerId,
+    // Local day boundary (tablet timezone), matching the check-in guard.
+    p_day_start: startOfLocalDayISO(),
+  })
+  if (error) throw error
+  const row = ((data ?? []) as TodayStatusRow[])[0]
+  return {
+    checkedInAt: row?.checked_in_at ?? null,
+    rewardUsedToday: Boolean(row?.reward_used_today),
+  }
+}
+
+export const todayStatusKey = (customerId: string) => ['customer-today-status', customerId]
+
+// Kiosk pre-flight after a known-customer lookup: has this customer already
+// checked in today? If so the phone screen sends them to the "welcome back"
+// screen (points + rewards) instead of a second check-in.
+export function useTodayStatusCheck() {
+  return useMutation<TodayStatus, Error, string>({ mutationFn: fetchTodayStatus })
+}
+
+// The same status as a query, for the "welcome back" screen itself.
+export function useTodayStatus(customerId: string | null) {
+  return useQuery<TodayStatus, Error>({
+    queryKey: todayStatusKey(customerId ?? ''),
+    queryFn: () => fetchTodayStatus(customerId as string),
+    enabled: customerId != null,
+    staleTime: 0,
   })
 }

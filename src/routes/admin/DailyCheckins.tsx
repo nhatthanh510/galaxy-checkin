@@ -3,13 +3,13 @@ import { Link } from 'react-router-dom'
 import { useCheckinsReport, useBranches } from '../../lib/queries'
 import type { CheckinReportRow } from '../../lib/queries'
 import { localDateFromInput, toDateInputValue } from '../../lib/day'
-import { formatPhone } from '../../lib/phone'
 import { tierBadge } from '../../lib/tier'
 import { Select } from '../../components/ui/Select'
 import { TextInput } from '../../components/ui/TextInput'
 import { Pagination } from '../../components/Pagination'
 import { usePagination } from '../../components/usePagination'
 import { DateChip } from './customersListParts'
+import { CopyablePhone } from '../../components/CopyablePhone'
 
 // Sentinel branch-filter values (the Select needs string values).
 const ALL = '__all__'
@@ -429,8 +429,8 @@ function ActivityRows({
                   })()}
               </div>
               {r.customerPhone && (
-                <div className="whitespace-nowrap text-xs text-slate-400">
-                  {formatPhone(r.customerPhone)}
+                <div className="text-xs text-slate-400">
+                  <CopyablePhone phone={r.customerPhone} />
                 </div>
               )}
             </div>

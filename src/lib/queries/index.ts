@@ -6,7 +6,13 @@ export {
   loyaltyProgramKey,
   activeLoyaltyProgramsKey,
 } from './useLoyaltyProgram'
-export { useCustomerLookup, useCheckedInToday } from './useCustomerLookup'
+export {
+  useCustomerLookup,
+  useTodayStatusCheck,
+  useTodayStatus,
+  todayStatusKey,
+} from './useCustomerLookup'
+export type { TodayStatus } from './useCustomerLookup'
 export { useCreateCheckin, AlreadyCheckedInTodayError } from './useCreateCheckin'
 export { useRedeemPoints } from './useRedeemPoints'
 export type { RedeemResult, RedeemInput } from './useRedeemPoints'

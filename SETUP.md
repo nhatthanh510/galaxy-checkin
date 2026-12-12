@@ -1,6 +1,47 @@
 # Setup — connecting Galaxy Check-In to Supabase
 
-The app now talks to a real Supabase project. Follow these steps once.
+## Local development (Supabase in Docker) — the default for `yarn dev`
+
+Day-to-day development runs against a local Supabase stack in Docker, not the hosted
+project. Needs Docker Desktop running; the CLI comes with `yarn install` (devDependency).
+
+```bash
+yarn install
+yarn db:start      # pulls + starts the stack, applies every migration, runs the seeds
+yarn db:status     # prints the local URL and the anon key
+```
+
+Put the local URL + anon key in **`.env.development.local`** (gitignored). Vite loads it
+for `yarn dev` ahead of `.env`, so dev hits Docker while `yarn build` keeps using `.env`:
+
+```bash
+VITE_SUPABASE_URL=http://127.0.0.1:55321
+VITE_SUPABASE_ANON_KEY=<anon key from yarn db:status>
+```
+
+Then `yarn dev` and sign in with a seeded account (`supabase/seed.local-users.sql`):
+`admin@galaxy.local` or `staff@galaxy.local`, password `galaxy-local`.
+
+| What | Where |
+| --- | --- |
+| API | http://127.0.0.1:55321 |
+| Studio (DB browser) | http://127.0.0.1:55323 |
+| Postgres | `postgresql://postgres:postgres@127.0.0.1:55322/postgres` |
+| Mailpit (auth emails) | http://127.0.0.1:55324 |
+
+Ports are 553xx (not the CLI's 543xx default) so this stack can run alongside another
+local Supabase project. Config lives in `supabase/config.jsonc`.
+
+- `yarn db:reset` — wipe the local DB and re-apply all migrations + seeds (local only).
+- `yarn db:stop` — stop the containers (data is kept in a Docker volume).
+- `yarn dev:remote` — run the dev server against the hosted project in `.env` instead.
+
+New migrations: add the file under `supabase/migrations/`, run `yarn db:reset` to test it
+locally, then apply to the hosted project with `yarn supabase db push`.
+
+## Hosted project
+
+The steps below set up the hosted Supabase project. Follow them once.
 
 ## 1. Create a Supabase project
 

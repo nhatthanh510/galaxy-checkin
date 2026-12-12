@@ -150,7 +150,9 @@ export function AdminLayout() {
   )
 
   return (
-    <div className="flex h-screen bg-slate-100 text-slate-800">
+    // select-text: the body disables text selection for the kiosk tablet; the
+    // admin is a desktop tool, so names, phones and notes stay selectable.
+    <div className="flex h-screen select-text bg-slate-100 text-slate-800">
       {/* Backdrop (mobile drawer only). */}
       {drawerOpen && (
         <div

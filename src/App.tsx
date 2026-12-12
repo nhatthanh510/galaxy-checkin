@@ -8,6 +8,8 @@ import { PhoneEntry } from './routes/kiosk/PhoneEntry'
 import { NameEntry } from './routes/kiosk/NameEntry'
 import { ServiceSelection } from './routes/kiosk/ServiceSelection'
 import { Success } from './routes/kiosk/Success'
+import { WelcomeBack } from './routes/kiosk/WelcomeBack'
+import { KioskIdleGuard } from './routes/kiosk/KioskIdleGuard'
 import { BranchSetup } from './routes/kiosk/BranchSetup'
 import { Login } from './routes/Login'
 import { AdminLayout } from './routes/admin/AdminLayout'
@@ -53,6 +55,9 @@ export default function App() {
                 <RequireAuth>
                   <KioskFlowProvider>
                     <Outlet />
+                    {/* One idle timeout for every kiosk screen, with a
+                        "Still there?" warning before it starts over. */}
+                    <KioskIdleGuard />
                   </KioskFlowProvider>
                 </RequireAuth>
               }
@@ -72,6 +77,7 @@ export default function App() {
               <Route path="/kiosk/name" element={<NameEntry />} />
               <Route path="/kiosk/services" element={<ServiceSelection />} />
               <Route path="/kiosk/success" element={<Success />} />
+              <Route path="/kiosk/welcome-back" element={<WelcomeBack />} />
             </Route>
 
             {/* Admin — admins only. */}

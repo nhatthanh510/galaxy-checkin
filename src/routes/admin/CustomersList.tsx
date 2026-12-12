@@ -32,6 +32,7 @@ import {
   type SortKey,
 } from './customersListHelpers'
 import { DateChip, NoteCell, TrashIcon } from './customersListParts'
+import { CopyablePhone } from '../../components/CopyablePhone'
 
 export function CustomersList() {
   const { data: customers, isLoading, error } = useCustomers()
@@ -543,7 +544,9 @@ export function CustomersList() {
                       )}
                       {/* Phone lives under the name at all widths (freed its own
                           column so Notes can show at lg+). */}
-                      <div className="mt-1 text-xs text-slate-500">{formatPhone(c.phone)}</div>
+                      <div className="mt-1 text-xs text-slate-500">
+                        <CopyablePhone phone={c.phone} />
+                      </div>
                       {/* Below lg: DoB + notes also stack here (they have their
                           own columns at lg+). */}
                       <div className="mt-0.5 space-y-0.5 text-xs text-slate-500 lg:hidden">

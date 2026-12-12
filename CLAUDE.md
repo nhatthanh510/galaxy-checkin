@@ -88,7 +88,17 @@ Each step is its own route/screen. Dark theme, large touch targets, big NEXT but
    the customer is now eligible for (points redeem / birthday / standing promo) is shown
    **inline with a Redeem/Claim button**, evaluated against the post-check-in balance —
    so a customer who arrives at 9 points and needs 10 checks in to 10 and can redeem
-   immediately. Auto-returns to the phone-entry screen after a few seconds.
+   immediately. Stays until **Done** (no per-screen countdown).
+
+**Returning the same day**: a known customer who already checked in today and enters
+their number again goes to `/kiosk/welcome-back` — points, tier, and any reward they can
+still take (hidden if they already took one today: one reward per visit, via the
+`customer_today_status` RPC, migration `0018`). No second check-in.
+
+**Idle timeout**: one kiosk-wide timer (`KioskIdleGuard`) — after 60 s untouched on any
+step, a "Still there?" prompt counts down 15 s, then the flow resets to the phone screen.
+Any tap/key restarts the wait; the empty phone screen has no timer. Screens must not add
+their own auto-return countdowns.
 
 On success, create the `checkin` with status `waiting` (creating the customer first if
 new), and fire the confirmation SMS. Redeeming a reward keeps the visit's +1 point.
@@ -134,8 +144,12 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
 - `yarn dev` — start the Vite dev server
 - `yarn build` — production build
 - `yarn lint` / `yarn typecheck` — lint and type-check
-- `supabase start` — run Supabase locally
-- `supabase db reset` — apply migrations to the local DB
+- `yarn db:start` / `yarn db:stop` / `yarn db:status` — local Supabase in **Docker**
+  (CLI is a devDependency; config in `supabase/config.jsonc`, ports 553xx)
+- `yarn db:reset` — wipe the local DB and re-apply migrations + seeds
+- `yarn dev` uses the local stack via `.env.development.local`; `yarn dev:remote` uses
+  the hosted project in `.env`. Seeded logins: `admin@galaxy.local` / `staff@galaxy.local`,
+  password `galaxy-local` (`supabase/seed.local-users.sql`). See SETUP.md.
 
 ## Notes for Claude
 

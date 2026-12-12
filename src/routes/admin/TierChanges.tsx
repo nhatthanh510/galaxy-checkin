@@ -7,13 +7,13 @@ import {
   useSettings,
 } from '../../lib/queries'
 import { tierBadge, tierRank } from '../../lib/tier'
-import { formatPhone } from '../../lib/phone'
 import { Card } from '../../components/ui/Card'
 import { Button } from '../../components/ui/Button'
 import { TextInput } from '../../components/ui/TextInput'
 import { TableSkeleton } from '../../components/ui/Skeleton'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
 import type { TierChange, TierReviewPreviewItem } from '../../types'
+import { CopyablePhone } from '../../components/CopyablePhone'
 
 const PREVIEW_PAGE_SIZE = 100
 // Applying at least this many at once asks for confirmation first (guards against
@@ -303,7 +303,9 @@ function ChangeRow({ change }: { change: TierChange }) {
           {change.customerName}
         </Link>
         {change.customerPhone && (
-          <div className="text-xs text-slate-400">{formatPhone(change.customerPhone)}</div>
+          <div className="text-xs text-slate-400">
+            <CopyablePhone phone={change.customerPhone} />
+          </div>
         )}
       </td>
       <td className="whitespace-nowrap px-3 py-3 align-top">
@@ -502,7 +504,9 @@ function PreviewPanel({
                       {r.name}
                     </Link>
                     {r.phone && (
-                      <div className="text-xs text-slate-400">{formatPhone(r.phone)}</div>
+                      <div className="text-xs text-slate-400">
+                        <CopyablePhone phone={r.phone} />
+                      </div>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-3 align-top">
