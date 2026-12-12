@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { WEEKDAYS, WEEKDAYS_LONG, hourLabel } from '../../lib/reportFormat'
 import type { DailyCount } from '../../lib/queries'
@@ -80,34 +81,59 @@ export function Change({ now, before, against }: { now: number; before: number; 
 interface Bar {
   key: string
   label: string // shown under the bar (some) and in its hover tip
+  axis?: ReactNode // what to show under the bar instead of `label`
   count: number
 }
 
 // Vertical bars with a few labels under them. With `showValues` each bar has
-// its count on top, so nobody needs to hover to read it.
+// its count on top, so nobody needs to hover to read it. With `onSelect` each
+// bar is a button (e.g. open that day's report).
 function Bars({
   bars,
   ariaLabel,
   showValues = false,
   average,
   lastIsPartial = false,
+  onSelect,
+  selectHint,
 }: {
   bars: Bar[]
   ariaLabel: string
   showValues?: boolean
-  average?: number // draws a dashed "avg" line at this value
+  average?: number // draws a dashed average line at this value
   lastIsPartial?: boolean // the last bar is still counting (today): drawn lighter
+  onSelect?: (key: string) => void
+  selectHint?: string // shown in the hover tip of a clickable bar
 }) {
   const max = Math.max(1, ...bars.map((d) => d.count))
+  // Touch has no hover: the first tap on a clickable bar shows its tip, a
+  // second tap on the same bar opens it. A tap anywhere else hides the tip.
+  const [tapped, setTapped] = useState<string | null>(null)
+  const byTouch = useRef(false)
+  const chartRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!tapped) return
+    const away = (e: PointerEvent) => {
+      if (!chartRef.current?.contains(e.target as Node)) setTapped(null)
+    }
+    document.addEventListener('pointerdown', away)
+    return () => document.removeEventListener('pointerdown', away)
+  }, [tapped])
   // A label under every bar when there are only a few (a week), centred on it;
   // otherwise at most ~6, so they never overlap.
   const labelAll = bars.length <= 7
   const every = labelAll ? 1 : Math.max(1, Math.ceil(bars.length / 6))
   // Leave room above the tallest bar for its count.
   const scale = showValues ? 85 : 100
+  const tallAxis = bars.some((d) => d.axis) && labelAll
   return (
     <div>
-      <div className="relative flex h-40 items-end gap-px sm:gap-0.5" role="img" aria-label={ariaLabel}>
+      <div
+        ref={chartRef}
+        className="relative flex h-40 items-end gap-px sm:gap-0.5"
+        role={onSelect ? undefined : 'img'}
+        aria-label={ariaLabel}
+      >
         {/* The average sits BEHIND the bars and their counts (they paint over
             it), so it reads as a quiet guide rather than striking through them.
             Its value is named in the card's subtitle, not on the chart. */}
@@ -117,39 +143,84 @@ function Bars({
             style={{ bottom: `${(average / max) * scale}%` }}
           />
         )}
-        {bars.map((d, i) => (
-          <div key={d.key} className="group relative z-[1] flex h-full min-w-0 flex-1 flex-col items-center justify-end">
-            {showValues && d.count > 0 && (
-              <span className="mb-0.5 rounded bg-white px-0.5 text-[11px] leading-none font-semibold text-slate-600 tabular-nums">
-                {d.count}
-              </span>
-            )}
-            <div
-              className={`w-full rounded-t-sm transition-colors group-hover:bg-brand-700 ${
-                lastIsPartial && i === bars.length - 1 ? 'bg-brand-300' : 'bg-brand-500'
-              }`}
-              style={{ height: d.count ? `${Math.max(3, (d.count / max) * scale)}%` : '1px' }}
-            />
-            {!showValues && (
-              <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 rounded bg-slate-800 px-2 py-1 text-xs whitespace-nowrap text-white group-hover:block">
-                {d.label}: {d.count}
-                {lastIsPartial && i === bars.length - 1 && ' (so far)'}
-              </span>
-            )}
-          </div>
-        ))}
+        {bars.map((d, i) => {
+          const partial = lastIsPartial && i === bars.length - 1
+          // Hover tip: above the bar's count when it shows one (so the number
+          // stays visible), otherwise just above the bar itself.
+          const tip = (!showValues || onSelect) && (
+            <span
+              className={`pointer-events-none absolute bottom-full z-10 mb-1.5 rounded bg-slate-800 px-2 py-1 text-xs font-normal whitespace-nowrap text-white shadow-sm ${
+                // Centred, but kept inside the chart at the first / last bars.
+                i < 2 ? 'left-0' : i >= bars.length - 2 ? 'right-0' : 'left-1/2 -translate-x-1/2'
+              } ${tapped === d.key ? 'block' : 'hidden group-hover:block'}`}
+            >
+              {d.label}: {d.count}
+              {partial && ' (so far)'}
+              {onSelect && selectHint && (
+                <span className="block text-[11px] text-slate-300">
+                  {tapped === d.key ? 'Tap again to see this day' : selectHint}
+                </span>
+              )}
+            </span>
+          )
+          const countShown = showValues && d.count > 0
+          const inner = (
+            <>
+              {countShown && (
+                <span className="relative mb-0.5 rounded bg-white px-0.5 text-[11px] leading-none font-semibold text-slate-600 tabular-nums">
+                  {d.count}
+                  {tip}
+                </span>
+              )}
+              <div
+                className={`relative w-full rounded-t-sm transition-colors group-hover:bg-brand-700 ${
+                  partial ? 'bg-brand-300' : 'bg-brand-500'
+                }`}
+                style={{ height: d.count ? `${Math.max(3, (d.count / max) * scale)}%` : '1px' }}
+              >
+                {!countShown && tip}
+              </div>
+            </>
+          )
+          const cls = 'group relative z-[1] flex h-full min-w-0 flex-1 flex-col items-center justify-end'
+          return onSelect ? (
+            <button
+              key={d.key}
+              type="button"
+              onPointerDown={(e) => {
+                byTouch.current = e.pointerType !== 'mouse'
+              }}
+              onClick={() => {
+                if (byTouch.current && tapped !== d.key) {
+                  setTapped(d.key) // first tap: show the tip
+                  return
+                }
+                setTapped(null)
+                onSelect(d.key)
+              }}
+              aria-label={`${d.label}: ${d.count} check-in${d.count === 1 ? '' : 's'}. ${selectHint ?? ''}`}
+              className={`${cls} cursor-pointer rounded-t-sm outline-none focus-visible:ring-2 focus-visible:ring-brand-400`}
+            >
+              {inner}
+            </button>
+          ) : (
+            <div key={d.key} className={cls}>
+              {inner}
+            </div>
+          )
+        })}
       </div>
       {/* Labels are placed at their bar's position but may run past its width,
           so short bars (30 a row on a phone) still get readable dates. */}
-      <div className="relative mt-2 h-4 text-[11px] whitespace-nowrap text-slate-400">
+      <div className={`relative mt-2 text-[11px] whitespace-nowrap text-slate-400 ${tallAxis ? 'h-8' : 'h-4'}`}>
         {bars.map((d, i) =>
           i % every === 0 ? (
             <span
               key={d.key}
-              className={`absolute top-0 ${labelAll ? '-translate-x-1/2' : ''}`}
+              className={`absolute top-0 ${labelAll ? '-translate-x-1/2 text-center' : ''}`}
               style={{ left: `${((labelAll ? i + 0.5 : i) / bars.length) * 100}%` }}
             >
-              {d.label}
+              {(labelAll && d.axis) || d.label}
             </span>
           ) : null,
         )}
@@ -158,21 +229,37 @@ function Bars({
   )
 }
 
-// Check-ins per day.
+// Check-ins per day, with the weekday ("Mon 7 Dec"). With `onSelectDay` a bar
+// opens that day's report.
 export function DailyBars({
   daily,
   average,
   todayPartial = false,
+  onSelectDay,
 }: {
   daily: DailyCount[]
   average?: number
   todayPartial?: boolean
+  onSelectDay?: (day: string) => void
 }) {
-  const bars = daily.map((d) => ({
-    key: d.day,
-    label: new Date(`${d.day}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }),
-    count: d.count,
-  }))
+  const bars = daily.map((d) => {
+    const date = new Date(`${d.day}T00:00:00`)
+    const weekday = date.toLocaleDateString(undefined, { weekday: 'short' })
+    const dayMonth = date.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+    const weekend = date.getDay() === 0 || date.getDay() === 6
+    return {
+      key: d.day,
+      label: `${weekday} ${dayMonth}`,
+      // A week: weekday on its own line above the date (weekends a little darker).
+      axis: (
+        <>
+          <span className={`block font-medium ${weekend ? 'text-slate-600' : 'text-slate-500'}`}>{weekday}</span>
+          {dayMonth}
+        </>
+      ),
+      count: d.count,
+    }
+  })
   return (
     <Bars
       bars={bars}
@@ -180,6 +267,8 @@ export function DailyBars({
       showValues={bars.length <= 14}
       average={average}
       lastIsPartial={todayPartial}
+      onSelect={onSelectDay}
+      selectHint="Click to see this day"
     />
   )
 }

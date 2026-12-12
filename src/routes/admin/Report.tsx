@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   UNASSIGNED_BRANCH,
   reportRangeDays,
@@ -119,6 +119,23 @@ export function Report() {
     end.setDate(end.getDate() + 1)
     return { range: { start: from, end } as ReportRange, customFrom: from, customTo: to }
   }, [preset, fromParam, toParam])
+  // Clicking a day on the per-day chart opens that day as its own report. It's
+  // a new history entry (not a replace), so Back — or the link below — returns
+  // to the range it came from.
+  const navigate = useNavigate()
+  const location = useLocation()
+  const cameFrom = (location.state as { backLabel?: string } | null)?.backLabel
+  const rangeLabel =
+    preset === 'custom'
+      ? `${fmtDay(range.start)} – ${fmtDay(new Date(range.end.getTime() - 86_400_000))}`
+      : (PRESETS.find((p) => p.value === preset)?.label ?? '')
+  const openDay = (day: string) => {
+    const next = new URLSearchParams(params)
+    next.set('period', 'custom')
+    next.set('from', day)
+    next.set('to', day)
+    navigate({ search: `?${next}` }, { state: { backLabel: rangeLabel } })
+  }
   const setCustomFrom = (d: Date) => setParam('from', toDateInputValue(d))
   const setCustomTo = (d: Date) => setParam('to', toDateInputValue(d))
   const days = reportRangeDays(range)
@@ -163,6 +180,16 @@ export function Report() {
   return (
     <div className="min-w-0 space-y-5">
       <div>
+        {/* After opening a day from the per-day chart: a breadcrumb back to the range. */}
+        {cameFrom && (
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            className="mb-2 text-sm font-medium text-brand-600 hover:text-brand-800"
+          >
+            ← Back to {cameFrom}
+          </button>
+        )}
         <h1 className="text-2xl font-bold">Report</h1>
         <p className="mt-1 text-sm text-slate-500">How the salon is doing over a period.</p>
       </div>
@@ -267,7 +294,7 @@ export function Report() {
                 preset === 'custom'
                   ? `${fmtDay(range.start)} – ${fmtDay(new Date(range.end.getTime() - 86_400_000))}`
                   : `Last ${periodLabel}`
-              }${r ? ` · dashed line = average ${(r.checkins / r.daysElapsed).toFixed(1)} a day` : ''}`
+              }${r ? ` · dashed line = average ${(r.checkins / r.daysElapsed).toFixed(1)} a day` : ''} · tap or click a day to open it`
         }
         action={isOneDay ? timeToggle : undefined}
       >
@@ -280,6 +307,7 @@ export function Report() {
             daily={r?.daily ?? []}
             average={r ? r.checkins / r.daysElapsed : undefined}
             todayPartial={r?.partial}
+            onSelectDay={openDay}
           />
         )}
       </ReportCard>
