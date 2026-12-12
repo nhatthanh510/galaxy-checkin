@@ -22,8 +22,13 @@ import {
 } from './reportParts'
 import { formatMoney } from '../../lib/money'
 
-type Preset = 1 | 7 | 30 | 90
-const PRESETS: Preset[] = [1, 7, 30, 90]
+type Preset = 'today' | 'yesterday' | 7 | 30
+const PRESETS: { value: Preset; label: string }[] = [
+  { value: 'today', label: 'Today' },
+  { value: 'yesterday', label: 'Yesterday' },
+  { value: 7, label: '7 days' },
+  { value: 30, label: '30 days' },
+]
 const ALL = '__all__'
 
 // The last `days` days including today, as [start, end) local midnights.
@@ -36,11 +41,22 @@ function lastDays(days: number): ReportRange {
   return { start, end }
 }
 
+function presetRange(p: Preset): ReportRange {
+  if (p === 'today') return lastDays(1)
+  if (p === 'yesterday') {
+    const { start } = lastDays(1)
+    const prev = new Date(start)
+    prev.setDate(prev.getDate() - 1)
+    return { start: prev, end: start }
+  }
+  return lastDays(p)
+}
+
 // Admin Report: how the salon is doing over a period — check-ins (vs the
 // previous period), new vs returning customers, busiest times, top services,
 // and rewards given.
 export function Report() {
-  const [preset, setPreset] = useState<Preset | 'custom'>(1) // Today
+  const [preset, setPreset] = useState<Preset | 'custom'>('today')
   const [customFrom, setCustomFrom] = useState(() => lastDays(30).start)
   const [customTo, setCustomTo] = useState(() => {
     const d = new Date()
@@ -50,7 +66,7 @@ export function Report() {
   const [branchValue, setBranchValue] = useState<string>(ALL)
 
   const range = useMemo<ReportRange>(() => {
-    if (preset !== 'custom') return lastDays(preset)
+    if (preset !== 'custom') return presetRange(preset)
     const end = new Date(customTo)
     end.setDate(end.getDate() + 1)
     return { start: customFrom, end }
@@ -59,7 +75,7 @@ export function Report() {
   const periodLabel = `${days} day${days === 1 ? '' : 's'}`
   // What the check-ins figure is compared with: the same length just before.
   const against =
-    days === 1 ? (preset === 1 ? 'yesterday' : 'the day before') : `previous ${periodLabel}`
+    days === 1 ? (preset === 'today' ? 'yesterday' : 'the day before') : `previous ${periodLabel}`
   const isOneDay = days === 1
 
   const branch: ReportBranch = branchValue === ALL ? null : branchValue
@@ -78,6 +94,7 @@ export function Report() {
   const newShare = visitors ? r!.newCustomers / visitors : 0
   const topService = r?.services[0]?.count ?? 0
   const topReward = r?.rewards[0]?.count ?? 0
+  const heatmap = r?.heatmap ?? Array.from({ length: 7 }, () => Array<number>(24).fill(0))
 
   return (
     <div className="min-w-0 space-y-5">
@@ -88,10 +105,11 @@ export function Report() {
 
       {/* Period + branch. */}
       <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-        <div className="inline-flex self-start overflow-hidden rounded-lg border border-slate-300 whitespace-nowrap">
+        {/* Five periods: tighter buttons on a phone so they fit in one row. */}
+        <div className="inline-flex self-start overflow-hidden rounded-lg border border-slate-300 whitespace-nowrap max-sm:[&>button]:px-2 max-sm:[&>button]:text-[13px]">
           {PRESETS.map((p, i) => (
-            <DateChip key={p} active={preset === p} onClick={() => setPreset(p)} bordered={i > 0}>
-              {p === 1 ? 'Today' : `${p} days`}
+            <DateChip key={p.value} active={preset === p.value} onClick={() => setPreset(p.value)} bordered={i > 0}>
+              {p.label}
             </DateChip>
           ))}
           <DateChip active={preset === 'custom'} onClick={() => setPreset('custom')} bordered>
@@ -170,7 +188,7 @@ export function Report() {
         {loading ? (
           <div className="h-40 animate-pulse rounded bg-slate-100" />
         ) : isOneDay ? (
-          <HourlyBars heatmap={r?.heatmap ?? Array.from({ length: 7 }, () => Array<number>(24).fill(0))} />
+          <HourlyBars heatmap={heatmap} />
         ) : (
           <DailyBars daily={r?.daily ?? []} />
         )}
@@ -179,11 +197,7 @@ export function Report() {
       {/* A single day has one weekday: the hourly chart above covers it. */}
       {!isOneDay && (
         <ReportCard title="Busiest days and times" subtitle="Check-ins by weekday and hour, for staffing.">
-          {loading ? (
-            <div className="h-56 animate-pulse rounded bg-slate-100" />
-          ) : (
-            <BusyHeatmap heatmap={r?.heatmap ?? Array.from({ length: 7 }, () => Array<number>(24).fill(0))} />
-          )}
+          {loading ? <div className="h-56 animate-pulse rounded bg-slate-100" /> : <BusyHeatmap heatmap={heatmap} />}
         </ReportCard>
       )}
 

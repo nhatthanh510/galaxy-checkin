@@ -150,6 +150,8 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
 - `yarn dev` uses the local stack via `.env.development.local`; `yarn dev:remote` uses
   the hosted project in `.env`. Seeded logins: `admin@galaxy.local` / `staff@galaxy.local`,
   password `galaxy-local` (`supabase/seed.local-users.sql`). See SETUP.md.
+  `yarn db:seed:report` loads a year of tagged sample activity for testing the admin Report
+  (`supabase/seed.local-report.sql`; `yarn db:seed:report:clear` removes it).
 
 ## Notes for Claude
 
@@ -234,7 +236,7 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
     percent their current standing warrants — the kiosk reward card, the admin customer detail
     (a "🎂 N% off birthday" chip), and the birthday SMS all show the same percent.
   - **Report** (`/admin/report`, last item of the main admin menu): check-ins vs the previous
-    period, new vs returning customers, busiest weekday × hour, top services (by times
+    period, new vs returning customers, busiest days and times, top services (by times
     picked — no prices or payment data), and rewards redeemed ($ for fixed rewards only).
     `useReport` (`src/lib/queries/useReport.ts`) read through admin RLS and aggregate in the browser
     (local time) — no migration. Redeems carry no check-in/branch, so with a branch

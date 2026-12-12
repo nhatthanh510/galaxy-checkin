@@ -13,7 +13,9 @@
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "db:status": "supabase status",
-    "db:reset": "supabase db reset"
+    "db:reset": "supabase db reset",
+    "db:seed:report": "docker exec -i supabase_db_galaxy-checkin psql -U postgres -v ON_ERROR_STOP=1 -q < supabase/seed.local-report.sql",
+    "db:seed:report:clear": "docker exec supabase_db_galaxy-checkin psql -U postgres -q -c \"delete from customer where phone like '0499%' and name like 'Sample %'; delete from branch where name in ('Sample City','Sample Beach','Sample Mall');\""
   },
   "dependencies": {
     "@radix-ui/react-popover": "^1.3.4",

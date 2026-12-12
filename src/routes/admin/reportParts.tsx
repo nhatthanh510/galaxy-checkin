@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { WEEKDAYS, WEEKDAYS_LONG, hourLabel } from '../../lib/reportFormat'
 import type { DailyCount } from '../../lib/queries'
 import { cardClass } from '../../components/ui/Card'
 
@@ -82,28 +83,46 @@ interface Bar {
   count: number
 }
 
-// Vertical bars with a few labels under them.
-function Bars({ bars, ariaLabel }: { bars: Bar[]; ariaLabel: string }) {
+// Vertical bars with a few labels under them. With `showValues` each bar has
+// its count on top, so nobody needs to hover to read it.
+function Bars({
+  bars,
+  ariaLabel,
+  showValues = false,
+}: {
+  bars: Bar[]
+  ariaLabel: string
+  showValues?: boolean
+}) {
   const max = Math.max(1, ...bars.map((d) => d.count))
   // At most ~6 labels so they never overlap.
   const every = Math.max(1, Math.ceil(bars.length / 6))
+  // Leave room above the tallest bar for its count.
+  const scale = showValues ? 85 : 100
   return (
     <div>
       <div className="flex h-40 items-end gap-px sm:gap-0.5" role="img" aria-label={ariaLabel}>
         {bars.map((d) => (
-          <div key={d.key} className="group relative flex h-full flex-1 items-end">
+          <div key={d.key} className="group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end">
+            {showValues && d.count > 0 && (
+              <span className="mb-0.5 text-[11px] leading-none font-semibold text-slate-600 tabular-nums">
+                {d.count}
+              </span>
+            )}
             <div
               className="w-full rounded-t-sm bg-brand-500 transition-colors group-hover:bg-brand-700"
-              style={{ height: d.count ? `${Math.max(3, (d.count / max) * 100)}%` : '1px' }}
+              style={{ height: d.count ? `${Math.max(3, (d.count / max) * scale)}%` : '1px' }}
             />
-            <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 rounded bg-slate-800 px-2 py-1 text-xs whitespace-nowrap text-white group-hover:block">
-              {d.label}: {d.count}
-            </span>
+            {!showValues && (
+              <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 rounded bg-slate-800 px-2 py-1 text-xs whitespace-nowrap text-white group-hover:block">
+                {d.label}: {d.count}
+              </span>
+            )}
           </div>
         ))}
       </div>
       {/* Labels are placed at their bar's position but may run past its width,
-          so short bars (30–90 a row on a phone) still get readable dates. */}
+          so short bars (30 a row on a phone) still get readable dates. */}
       <div className="relative mt-2 h-4 text-[11px] whitespace-nowrap text-slate-400">
         {bars.map((d, i) =>
           i % every === 0 ? (
@@ -124,7 +143,7 @@ export function DailyBars({ daily }: { daily: DailyCount[] }) {
     label: new Date(`${d.day}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }),
     count: d.count,
   }))
-  return <Bars bars={bars} ariaLabel="Check-ins per day" />
+  return <Bars bars={bars} ariaLabel="Check-ins per day" showValues={bars.length <= 14} />
 }
 
 // Check-ins per hour (for a single day), 7am–9pm with earlier / later visits
@@ -144,16 +163,22 @@ export function HourlyBars({ heatmap }: { heatmap: number[][] }) {
       (h === LATEST && perHour.slice(h + 1).some((n) => n > 0) && `${hourLabel(h)}+`)
     bars.push({ key: String(h), label: folded || hourLabel(h), count })
   }
-  return <Bars bars={bars} ariaLabel="Check-ins per hour" />
+  return <Bars bars={bars} ariaLabel="Check-ins per hour" showValues />
 }
 
-const hourLabel = (h: number) =>
-  h === 0 ? '12am' : h < 12 ? `${h}am` : h === 12 ? '12pm' : `${h - 12}pm`
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-const WEEKDAYS_LONG = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays']
+// Five steps, each a share of the busiest cell in the grid.
+const HEAT_LEVELS = [
+  { upTo: 0.2, label: 'Very quiet', cell: 'bg-emerald-100 text-emerald-900' },
+  { upTo: 0.4, label: 'Quiet', cell: 'bg-lime-200 text-lime-900' },
+  { upTo: 0.6, label: 'Steady', cell: 'bg-yellow-300 text-yellow-900' },
+  { upTo: 0.8, label: 'Busy', cell: 'bg-orange-400 text-white' },
+  { upTo: 1, label: 'Busiest', cell: 'bg-red-500 text-white' },
+]
+const heatLevel = (share: number) => HEAT_LEVELS.find((l) => share <= l.upTo) ?? HEAT_LEVELS[4]
 
-// Weekday × hour grid; darker = more check-ins. Shows the hours that had any
+// Weekday × hour grid, coloured from green (quiet) through yellow and orange
+// to red (busiest), with the count in each cell and a legend underneath. Shows the hours that had any
 // visit, padded to at least 9am–6pm so a quiet range still reads as a day, and
 // capped at 7am–9pm: a stray check-in outside that (a test at midnight, say) is
 // folded into the first / last column ("≤7am", "9pm+") instead of stretching the
@@ -213,21 +238,12 @@ export function BusyHeatmap({ heatmap: raw }: { heatmap: number[][] }) {
                 <th className="pr-1 text-left font-medium text-slate-500">{WEEKDAYS[d]}</th>
                 {hours.map((h, i) => {
                   const n = row[i]
-                  // 0 → empty; otherwise 15%..100% of the brand colour.
-                  const alpha = n && max ? 0.15 + 0.85 * (n / max) : 0
+                  const level = n && max ? heatLevel(n / max) : null
                   return (
                     <td
                       key={h}
                       title={`${WEEKDAYS[d]} ${columnLabel(h)}: ${n} check-in${n === 1 ? '' : 's'}`}
-                      className="h-7 min-w-6 rounded bg-slate-100 text-center font-medium"
-                      style={
-                        n
-                          ? {
-                              backgroundColor: `rgb(160 112 80 / ${alpha})`,
-                              color: alpha > 0.55 ? 'white' : '#4a2610',
-                            }
-                          : undefined
-                      }
+                      className={`h-7 min-w-6 rounded text-center font-medium ${level ? level.cell : 'bg-slate-100'}`}
                     >
                       {n || ''}
                     </td>
@@ -238,7 +254,15 @@ export function BusyHeatmap({ heatmap: raw }: { heatmap: number[][] }) {
           </tbody>
         </table>
       </div>
-      <p className="mt-3 text-xs text-slate-500">
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+        {HEAT_LEVELS.map((l) => (
+          <span key={l.label} className="flex items-center gap-1">
+            <span className={`h-3 w-5 rounded-sm ${l.cell}`} />
+            {l.label}
+          </span>
+        ))}
+      </div>
+      <p className="mt-2 text-xs text-slate-500">
         {peakSlot
           ? `Busiest: ${WEEKDAYS_LONG[peakSlot.d]} around ${hourLabel(peakSlot.h)} (${peakSlot.n} check-ins).`
           : 'No check-ins in this period.'}
