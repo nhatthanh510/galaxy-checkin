@@ -2,18 +2,30 @@ import { useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../lib/auth/useAuth'
 
-// Nav items with an icon (used in the collapsed desktop rail) + label.
-const NAV_ITEMS = [
-  { to: '/admin/customers', label: 'Customers', icon: '👥' },
-  { to: '/admin/checkins', label: 'Check-ins', icon: '📋' },
-  { to: '/admin/services', label: 'Services', icon: '💅' },
-  { to: '/admin/groups', label: 'Groups', icon: '🗂️' },
-  { to: '/admin/branches', label: 'Branches', icon: '📍' },
-  { to: '/admin/loyalty', label: 'Loyalty settings', icon: '🎁' },
-  { to: '/admin/tier-changes', label: 'Tier changes', icon: '📈' },
-  { to: '/admin/marketing', label: 'Marketing SMS', icon: '📣' },
-  { to: '/admin/sms-templates', label: 'SMS templates', icon: '✉️' },
-  { to: '/admin/settings', label: 'Settings', icon: '⚙️' },
+// Nav items with an icon (used in the collapsed desktop rail) + label, in two
+// groups: daily work on top, and SETUP below for pages that configure the salon
+// and are only visited now and then. Marketing SMS and SMS templates are hidden
+// for now (not used in the near future): their pages, data and the birthday-SMS
+// job are kept; re-add the two items here and their routes in App.tsx.
+const NAV_SECTIONS = [
+  {
+    label: null,
+    items: [
+      { to: '/admin/customers', label: 'Customers', icon: '👥' },
+      { to: '/admin/checkins', label: 'Check-ins', icon: '📋' },
+      { to: '/admin/tier-changes', label: 'Tier changes', icon: '📈' },
+      { to: '/admin/report', label: 'Report', icon: '📊' },
+    ],
+  },
+  {
+    label: 'Setup',
+    items: [
+      { to: '/admin/services', label: 'Services', icon: '💅' },
+      { to: '/admin/branches', label: 'Branches', icon: '📍' },
+      { to: '/admin/loyalty', label: 'Loyalty settings', icon: '🎁' },
+      { to: '/admin/settings', label: 'Settings', icon: '⚙️' },
+    ],
+  },
 ] as const
 
 const COLLAPSE_KEY = 'admin.sidebarCollapsed'
@@ -76,17 +88,33 @@ export function AdminLayout() {
     (isActive ? 'bg-brand-600 text-white' : 'text-slate-600 hover:bg-slate-100')
 
   const navList = (rail: boolean) => (
-    <nav className="space-y-1" onClick={closeDrawer}>
-      {NAV_ITEMS.map((item) => (
-        <NavLink
-          key={item.to}
-          to={item.to}
-          className={linkClass(rail)}
-          title={rail ? item.label : undefined}
+    <nav onClick={closeDrawer}>
+      {NAV_SECTIONS.map((section) => (
+        <div
+          key={section.label ?? 'main'}
+          // A rule and a small heading between groups; the icon rail has no
+          // room for the heading, so it keeps just the rule.
+          className={section.label ? 'mt-4 border-t border-slate-200 pt-4' : undefined}
         >
-          <span className="text-base leading-none">{item.icon}</span>
-          {!rail && <span>{item.label}</span>}
-        </NavLink>
+          {section.label && !rail && (
+            <p className="mb-2 px-4 text-xs font-semibold tracking-widest text-slate-400 uppercase">
+              {section.label}
+            </p>
+          )}
+          <div className="space-y-1">
+            {section.items.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                className={linkClass(rail)}
+                title={rail ? item.label : undefined}
+              >
+                <span className="text-base leading-none">{item.icon}</span>
+                {!rail && <span>{item.label}</span>}
+              </NavLink>
+            ))}
+          </div>
+        </div>
       ))}
     </nav>
   )

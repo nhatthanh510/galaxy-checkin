@@ -94,3 +94,14 @@ export {
 export type { SmsTemplateInput } from './useSmsTemplates'
 export { useSendCampaign } from './useSendCampaign'
 export type { SendCampaignInput, CampaignResult } from './useSendCampaign'
+
+// Admin Report page.
+export { useReport, reportRangeDays } from './useReport'
+export type {
+  ReportData,
+  ReportRange,
+  ReportBranch,
+  DailyCount,
+  ServiceStat,
+  RewardStat,
+} from './useReport'
