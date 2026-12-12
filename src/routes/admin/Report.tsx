@@ -263,9 +263,11 @@ export function Report() {
         subtitle={
           isOneDay
             ? `${range.start.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} · ${TIME_NOTE[timeBasis]}`
-            : preset === 'custom'
-              ? `${fmtDay(range.start)} – ${fmtDay(new Date(range.end.getTime() - 86_400_000))}`
-              : `Last ${periodLabel}`
+            : `${
+                preset === 'custom'
+                  ? `${fmtDay(range.start)} – ${fmtDay(new Date(range.end.getTime() - 86_400_000))}`
+                  : `Last ${periodLabel}`
+              }${r ? ` · dashed line = average ${(r.checkins / r.daysElapsed).toFixed(1)} a day` : ''}`
         }
         action={isOneDay ? timeToggle : undefined}
       >

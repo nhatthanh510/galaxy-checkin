@@ -99,27 +99,28 @@ function Bars({
   lastIsPartial?: boolean // the last bar is still counting (today): drawn lighter
 }) {
   const max = Math.max(1, ...bars.map((d) => d.count))
-  // At most ~6 labels so they never overlap.
-  const every = Math.max(1, Math.ceil(bars.length / 6))
+  // A label under every bar when there are only a few (a week), centred on it;
+  // otherwise at most ~6, so they never overlap.
+  const labelAll = bars.length <= 7
+  const every = labelAll ? 1 : Math.max(1, Math.ceil(bars.length / 6))
   // Leave room above the tallest bar for its count.
   const scale = showValues ? 85 : 100
   return (
     <div>
       <div className="relative flex h-40 items-end gap-px sm:gap-0.5" role="img" aria-label={ariaLabel}>
+        {/* The average sits BEHIND the bars and their counts (they paint over
+            it), so it reads as a quiet guide rather than striking through them.
+            Its value is named in the card's subtitle, not on the chart. */}
         {average != null && average > 0 && (
           <div
-            className="pointer-events-none absolute inset-x-0 z-[1] border-t border-dashed border-slate-500"
+            className="pointer-events-none absolute inset-x-0 border-t border-dashed border-slate-400"
             style={{ bottom: `${(average / max) * scale}%` }}
-          >
-            <span className="absolute right-0 bottom-0.5 rounded bg-white/85 px-1 text-[11px] font-medium text-slate-600">
-              avg {average.toFixed(1)}
-            </span>
-          </div>
+          />
         )}
         {bars.map((d, i) => (
-          <div key={d.key} className="group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end">
+          <div key={d.key} className="group relative z-[1] flex h-full min-w-0 flex-1 flex-col items-center justify-end">
             {showValues && d.count > 0 && (
-              <span className="mb-0.5 text-[11px] leading-none font-semibold text-slate-600 tabular-nums">
+              <span className="mb-0.5 rounded bg-white px-0.5 text-[11px] leading-none font-semibold text-slate-600 tabular-nums">
                 {d.count}
               </span>
             )}
@@ -143,7 +144,11 @@ function Bars({
       <div className="relative mt-2 h-4 text-[11px] whitespace-nowrap text-slate-400">
         {bars.map((d, i) =>
           i % every === 0 ? (
-            <span key={d.key} className="absolute top-0" style={{ left: `${(i / bars.length) * 100}%` }}>
+            <span
+              key={d.key}
+              className={`absolute top-0 ${labelAll ? '-translate-x-1/2' : ''}`}
+              style={{ left: `${((labelAll ? i + 0.5 : i) / bars.length) * 100}%` }}
+            >
               {d.label}
             </span>
           ) : null,
