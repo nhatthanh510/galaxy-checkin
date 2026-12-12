@@ -167,18 +167,20 @@ export function HourlyBars({ heatmap }: { heatmap: number[][] }) {
 }
 
 
-// Five steps, each a share of the busiest cell in the grid.
+// Three steps on one warm scale, each a share of the busiest hour in the grid:
+// two even brand steps for quiet and busy hours, then a terracotta red (from
+// the same warm family, not a stock red) reserved for the real peaks, at 80%+
+// of the busiest hour. Empty hours are the palest brand tint, so the grid reads
+// as one surface rather than cold grey holes.
 const HEAT_LEVELS = [
-  { upTo: 0.2, label: 'Very quiet', cell: 'bg-emerald-100 text-emerald-900' },
-  { upTo: 0.4, label: 'Quiet', cell: 'bg-lime-200 text-lime-900' },
-  { upTo: 0.6, label: 'Steady', cell: 'bg-yellow-300 text-yellow-900' },
-  { upTo: 0.8, label: 'Busy', cell: 'bg-orange-400 text-white' },
-  { upTo: 1, label: 'Busiest', cell: 'bg-red-500 text-white' },
+  { below: 0.4, label: 'Quiet', cell: 'bg-brand-100 text-brand-700' },
+  { below: 0.8, label: 'Busy', cell: 'bg-brand-300 text-brand-900' },
+  { below: Infinity, label: 'Busiest', cell: 'bg-[#c2553d] text-white' },
 ]
-const heatLevel = (share: number) => HEAT_LEVELS.find((l) => share <= l.upTo) ?? HEAT_LEVELS[4]
+const heatLevel = (share: number) => HEAT_LEVELS.find((l) => share < l.below) ?? HEAT_LEVELS[2]
 
-// Weekday × hour grid, coloured from green (quiet) through yellow and orange
-// to red (busiest), with the count in each cell and a legend underneath. Shows the hours that had any
+// Weekday × hour grid in three colours (quiet / busy / busiest), with the
+// count in each cell and a legend underneath. Shows the hours that had any
 // visit, padded to at least 9am–6pm so a quiet range still reads as a day, and
 // capped at 7am–9pm: a stray check-in outside that (a test at midnight, say) is
 // folded into the first / last column ("≤7am", "9pm+") instead of stretching the
@@ -243,7 +245,7 @@ export function BusyHeatmap({ heatmap: raw }: { heatmap: number[][] }) {
                     <td
                       key={h}
                       title={`${WEEKDAYS[d]} ${columnLabel(h)}: ${n} check-in${n === 1 ? '' : 's'}`}
-                      className={`h-7 min-w-6 rounded text-center font-medium ${level ? level.cell : 'bg-slate-100'}`}
+                      className={`h-8 min-w-7 rounded-md text-center font-semibold tabular-nums ${level ? level.cell : 'bg-brand-50'}`}
                     >
                       {n || ''}
                     </td>
@@ -257,7 +259,7 @@ export function BusyHeatmap({ heatmap: raw }: { heatmap: number[][] }) {
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
         {HEAT_LEVELS.map((l) => (
           <span key={l.label} className="flex items-center gap-1">
-            <span className={`h-3 w-5 rounded-sm ${l.cell}`} />
+            <span className={`size-3 rounded-sm ${l.cell}`} />
             {l.label}
           </span>
         ))}
