@@ -34,3 +34,26 @@ export function isValidAuMobile(digits: string): boolean {
 export function isComplete(digits: string): boolean {
   return normalizePhone(digits).length === AU_MOBILE_LENGTH
 }
+
+// Mask all but the first two and last three digits, keeping the 4-3-3 grouping:
+//   "0412345678" -> "04•• ••• 678". Lets a customer confirm it's their account
+// on a shared screen without showing the whole number to passers-by.
+export function maskPhone(digits: string): string {
+  const d = normalizePhone(digits)
+  if (d.length < 6) return formatPhone(d)
+  const m = d.slice(0, 2) + '•'.repeat(d.length - 5) + d.slice(-3)
+  if (m.length <= 7) return `${m.slice(0, 4)} ${m.slice(4)}`
+  return `${m.slice(0, 4)} ${m.slice(4, 7)} ${m.slice(7)}`
+}
+
+// Digits from pasted text, as a local AU number. Accepts any formatting
+// ("0412 345 678", "(0412) 345-678") and the international forms
+// ("+61 412 345 678", "61412345678", "0061…"), which become "0412345678".
+// A bare 9-digit mobile ("412345678") gets its leading 0 back.
+export function phoneFromPasted(text: string): string {
+  let d = text.replace(/\D/g, '')
+  if (d.startsWith('0061')) d = '0' + d.slice(4)
+  else if (d.startsWith('61') && d.length === 11) d = '0' + d.slice(2)
+  else if (d.startsWith('4') && d.length === 9) d = '0' + d
+  return normalizePhone(d)
+}

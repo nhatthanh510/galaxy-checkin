@@ -1,6 +1,5 @@
 import { Link, useParams } from 'react-router-dom'
 import { useCustomer, useSettings } from '../../lib/queries'
-import { formatPhone } from '../../lib/phone'
 import {
   birthdayPercentForTierName,
   customerTier,
@@ -14,6 +13,7 @@ import { CustomerTierControl } from './CustomerTierControl'
 import { VisitHistory, LoyaltyTransactions } from './CustomerTables'
 import { DangerZone } from './CustomerDangerZone'
 import { FormSkeleton } from '../../components/ui/Skeleton'
+import { CopyablePhone } from '../../components/CopyablePhone'
 
 export function CustomerDetail() {
   const { id } = useParams<{ id: string }>()
@@ -100,7 +100,7 @@ export function CustomerDetail() {
           </span>
         )}
       </div>
-      <p className="text-slate-500">{formatPhone(customer.phone)}</p>
+      <CopyablePhone phone={customer.phone} className="text-slate-500" />
 
       {/* Editable fields — keyed by id so the form re-seeds per customer. */}
       <ProfileForm key={customer.id} customer={customer} />

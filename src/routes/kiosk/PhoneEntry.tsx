@@ -7,10 +7,16 @@ import { NextButton } from '../../components/NextButton'
 import { KioskLayout } from '../../components/KioskLayout'
 import {
   useCustomerLookup,
-  useCheckedInToday,
+  useTodayStatusCheck,
   useActiveLoyaltyPrograms,
 } from '../../lib/queries'
-import { formatPhone, isComplete, isValidAuMobile, normalizePhone } from '../../lib/phone'
+import {
+  formatPhone,
+  isComplete,
+  isValidAuMobile,
+  normalizePhone,
+  phoneFromPasted,
+} from '../../lib/phone'
 import { useKioskFlow } from './useKioskFlow'
 
 // Step 1: phone entry (Australian mobiles). Known number -> services (rewards are
@@ -21,12 +27,7 @@ export function PhoneEntry() {
   const flow = useKioskFlow()
   const { data: activePrograms } = useActiveLoyaltyPrograms()
   const lookup = useCustomerLookup()
-  const checkedInToday = useCheckedInToday()
-  // Set when a returning customer has already checked in today — the flow is
-  // one visit per day, so we stop them here instead of letting them redeem a
-  // reward on a visit that would then be rejected. Holds their name for a warm
-  // message; the panel auto-dismisses so the kiosk is ready for the next person.
-  const [alreadyName, setAlreadyName] = useState<string | null>(null)
+  const todayStatus = useTodayStatusCheck()
 
   // Show points programs first in the carousel (birthday/standing promos after),
   // keeping the query's name order within each group.
@@ -57,6 +58,13 @@ export function PhoneEntry() {
     setForcePrompted(false)
     flow.setPhone('')
   }
+  // A pasted number replaces whatever was typed (any formatting, +61 allowed).
+  const onPasteText = (text: string) => {
+    const pasted = phoneFromPasted(text)
+    if (!pasted) return
+    setForcePrompted(false)
+    flow.setPhone(pasted)
+  }
 
   const proceed = async () => {
     const customer = await lookup.mutateAsync(digits)
@@ -67,28 +75,16 @@ export function PhoneEntry() {
       navigate('/kiosk/name')
       return
     }
-    // Known customer: enforce one check-in per day before entering the flow.
-    if (await checkedInToday.mutateAsync(customer.id)) {
-      setAlreadyName(customer.name)
+    // Known customer who already checked in today: one check-in per day, so no
+    // second visit — show their points and any reward they can still take.
+    const status = await todayStatus.mutateAsync(customer.id)
+    if (status.checkedInAt != null) {
+      navigate('/kiosk/welcome-back')
       return
     }
     // Otherwise on to services (rewards are shown inline there).
     navigate('/kiosk/services')
   }
-
-  // Dismiss the "already checked in" panel and reset for the next person.
-  const dismissAlready = () => {
-    setAlreadyName(null)
-    flow.reset()
-  }
-
-  // Auto-dismiss the panel so the kiosk returns to a clean phone screen.
-  useEffect(() => {
-    if (alreadyName == null) return
-    const t = setTimeout(dismissAlready, 6000)
-    return () => clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [alreadyName])
 
   const onNext = async () => {
     if (!complete) return
@@ -106,11 +102,12 @@ export function PhoneEntry() {
   // USB/Bluetooth keyboard works alongside the tablet's touch keypad.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      // Ignore while the "already checked in" panel is up (no keypad shown).
-      if (alreadyName != null) return
-      // Ignore when typing into a field or when a modifier is held.
+      // Ignore when typing into another field or when a modifier is held. The
+      // phone box itself is an input (so it can take a paste) but is driven
+      // from here like the keypad.
       const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+      const isPhoneBox = target?.dataset.phoneInput === 'true'
+      if (target && !isPhoneBox && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
       if (e.metaKey || e.ctrlKey || e.altKey) return
 
       if (e.key >= '0' && e.key <= '9') {
@@ -127,39 +124,27 @@ export function PhoneEntry() {
         onClear()
       }
     }
+    // Paste anywhere on this screen (Ctrl/Cmd+V, or the phone box's right-click
+    // / long-press menu, which bubbles up here) fills the number.
+    const onPaste = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null
+      const isPhoneBox = target?.dataset.phoneInput === 'true'
+      if (target && !isPhoneBox && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+      e.preventDefault()
+      onPasteText(e.clipboardData?.getData('text') ?? '')
+    }
     window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
+    window.addEventListener('paste', onPaste)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('paste', onPaste)
+    }
     // Re-bind when the values the handlers close over change, so onNext sees the
     // current digits/valid/forcePrompted state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [digits, complete, valid, forcePrompted, lookup.isPending, alreadyName])
+  }, [digits, complete, valid, forcePrompted, lookup.isPending])
 
-  // Returning customer who already checked in today: a full-screen, self-
-  // dismissing message instead of the keypad.
-  if (alreadyName != null) {
-    return (
-      <KioskLayout showStartOver={false}>
-        <div className="flex min-h-full flex-col items-center justify-center px-8 text-center text-white">
-          <div className="flex h-32 w-32 items-center justify-center rounded-full bg-amber-500/20">
-            <span className="text-7xl text-amber-300">✓</span>
-          </div>
-          <h1 className="mt-8 text-4xl font-black tracking-wide">
-            You're already checked in today, {alreadyName}!
-          </h1>
-          <p className="mt-4 text-xl text-white/60">
-            You can only check in once a day. Please see our staff if you need help.
-          </p>
-          <div className="mt-10">
-            <NextButton onClick={dismissAlready} className="w-full max-w-sm">
-              Done
-            </NextButton>
-          </div>
-        </div>
-      </KioskLayout>
-    )
-  }
-
-  const busy = lookup.isPending || checkedInToday.isPending
+  const busy = lookup.isPending || todayStatus.isPending
 
   return (
     // First step: no back arrow, and it drives its own rewards prompt so the
@@ -177,11 +162,28 @@ export function PhoneEntry() {
             PLEASE ENTER YOUR PHONE NUMBER
           </h1>
 
-          <div className="my-4 flex h-14 items-center justify-center rounded-2xl bg-black/40 text-3xl font-semibold tracking-wider text-white sm:my-6 sm:h-16 sm:text-4xl short-desktop:my-3 short-desktop:h-14">
-            {formatPhone(digits) || (
-              <span className="text-white/30">0400 000 000</span>
-            )}
-          </div>
+          {/* An input rather than a plain box, so the browser's own Paste is on
+              offer: right-click on a desktop, long-press on a tablet.
+              inputMode="none" keeps the tablet's on-screen keyboard away — the
+              keypad below is the way to type. Keys and pastes are handled by the
+              window listeners above, so the value always stays formatted.
+              select-text: the body turns text selection off for the kiosk,
+              which on iPad Safari would also hide the long-press Paste menu. */}
+          <input
+            type="text"
+            inputMode="none"
+            autoComplete="off"
+            data-phone-input="true"
+            aria-label="Phone number"
+            placeholder="0400 000 000"
+            value={formatPhone(digits)}
+            // Cut / drag-and-drop still edit the box: keep only the digits.
+            onChange={(e) => {
+              setForcePrompted(false)
+              flow.setPhone(normalizePhone(e.target.value))
+            }}
+            className="my-4 block h-14 w-full select-text rounded-2xl bg-black/40 text-center text-3xl font-semibold tracking-wider text-white caret-transparent outline-none placeholder:text-white/30 focus:ring-2 focus:ring-brand-500/60 sm:my-6 sm:h-16 sm:text-4xl short-desktop:my-3 short-desktop:h-14"
+          />
 
           <Keypad onDigit={onDigit} onDelete={onDelete} onClear={onClear} />
 
