@@ -95,7 +95,7 @@ their number again goes to `/kiosk/welcome-back` — points, tier, and any rewar
 still take (hidden if they already took one today: one reward per visit, via the
 `customer_today_status` RPC, migration `0018`). No second check-in.
 
-**Idle timeout**: one kiosk-wide timer (`KioskIdleGuard`) — after 60 s untouched on any
+**Idle timeout**: one kiosk-wide timer (`KioskIdleGuard`) — after 30 s untouched on any
 step, a "Still there?" prompt counts down 15 s, then the flow resets to the phone screen.
 Any tap/key restarts the wait; the empty phone screen has no timer. Screens must not add
 their own auto-return countdowns.
@@ -175,7 +175,9 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
     The check-in confirmation already fires through it. `send-notification` accepts either
     a built-in `template` (check-in messages) or a fully-rendered `message` (marketing);
     shared ClickSend/insert logic lives in `supabase/functions/_shared/sms.ts`.
-  - **Marketing SMS (admin)**: reusable **SMS templates** (`sms_template` table, `{{name}}`
+  - **Marketing SMS (admin)** — *hidden for now* (removed from the admin menu and
+    routes, not used in the near future; page files, tables and the birthday-SMS job are
+    kept, see `AdminLayout.tsx`): reusable **SMS templates** (`sms_template` table, `{{name}}`
     / `{{reward}}` placeholders) managed at `/admin/sms-templates`, and a **campaign** sender
     at `/admin/marketing` that texts a chosen template to selected customers. Recipients are
     **restricted to opted-in customers** (`customer.marketing_consent`) — enforced in the UI
@@ -231,6 +233,13 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
     (`birthdayPercentForTierName`), so a lapsed VIP who returns only for their birthday gets the
     percent their current standing warrants — the kiosk reward card, the admin customer detail
     (a "🎂 N% off birthday" chip), and the birthday SMS all show the same percent.
+  - **Report** (`/admin/report`, last item of the main admin menu): check-ins vs the previous
+    period, new vs returning customers, busiest weekday × hour, top services (by times
+    picked — no prices or payment data), and rewards redeemed ($ for fixed rewards only).
+    `useReport` (`src/lib/queries/useReport.ts`) read through admin RLS and aggregate in the browser
+    (local time) — no migration. Redeems carry no check-in/branch, so with a branch
+    filter a redeem counts where that customer checked in the same day; the reward
+    labels rely on the `Redeemed: ` / `Reward: ` / `Birthday discount claimed` reasons.
   - **Not yet built**: staff live queue / status transitions, and awarding points on
     `completed` (points are currently granted at check-in, not completion).
 - The directory layout above still holds, now with `src/routes/admin/` and `src/lib/auth/`.

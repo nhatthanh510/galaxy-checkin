@@ -19,12 +19,12 @@ import { CustomerImport } from './routes/admin/CustomerImport'
 import { LoyaltySettings } from './routes/admin/LoyaltySettings'
 import { ServicesManage } from './routes/admin/ServicesManage'
 import { GroupsManage } from './routes/admin/GroupsManage'
-import { SmsTemplates } from './routes/admin/SmsTemplates'
-import { Marketing } from './routes/admin/Marketing'
+import { ServicesTabs } from './routes/admin/ServicesTabs'
 import { Settings } from './routes/admin/Settings'
 import { BranchesManage } from './routes/admin/BranchesManage'
 import { DailyCheckins } from './routes/admin/DailyCheckins'
 import { TierChanges } from './routes/admin/TierChanges'
+import { Report } from './routes/admin/Report'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -90,17 +90,22 @@ export default function App() {
               }
             >
               <Route index element={<Navigate to="customers" replace />} />
+              <Route path="report" element={<Report />} />
               <Route path="customers" element={<CustomersList />} />
               <Route path="customers/import" element={<CustomerImport />} />
               <Route path="customers/:id" element={<CustomerDetail />} />
               <Route path="checkins" element={<DailyCheckins />} />
               <Route path="tier-changes" element={<TierChanges />} />
-              <Route path="services" element={<ServicesManage />} />
-              <Route path="groups" element={<GroupsManage />} />
+              {/* Services + groups share one menu item, as two tabs. */}
+              <Route path="services" element={<ServicesTabs />}>
+                <Route index element={<ServicesManage />} />
+                <Route path="groups" element={<GroupsManage />} />
+              </Route>
+              <Route path="groups" element={<Navigate to="/admin/services/groups" replace />} />
               <Route path="branches" element={<BranchesManage />} />
               <Route path="loyalty" element={<LoyaltySettings />} />
-              <Route path="sms-templates" element={<SmsTemplates />} />
-              <Route path="marketing" element={<Marketing />} />
+              {/* Hidden for now: sms-templates (SmsTemplates) and marketing
+                  (Marketing). The page files are kept; see AdminLayout. */}
               <Route path="settings" element={<Settings />} />
             </Route>
 

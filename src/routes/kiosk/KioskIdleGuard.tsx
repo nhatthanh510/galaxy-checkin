@@ -2,18 +2,19 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useKioskFlow } from './useKioskFlow'
 
-// Seconds without a tap or key press before the kiosk starts over.
-const IDLE_SECONDS = 60
-// How long "Still there?" counts down before the reset (part of IDLE_SECONDS).
+// Seconds without a tap or key press before "Still there?" appears.
+const IDLE_SECONDS = 30
+// How long "Still there?" then counts down before the kiosk starts over, so the
+// reset comes IDLE_SECONDS + WARNING_SECONDS after the last touch.
 const WARNING_SECONDS = 15
 // Screens the idle timeout leaves alone (admin-only branch setup).
 const EXEMPT_PATHS = new Set(['/kiosk/setup'])
 
-// The kiosk's one idle timeout, for every step: after IDLE_SECONDS untouched it
-// clears the customer and returns to the phone screen, so a walk-away never
-// leaves someone's name or points up for the next person. Before that, a
-// "Still there?" prompt counts down, so a customer holding the tablet (or waiting
-// for staff) isn't sent back without warning. Any tap or key press restarts the
+// The kiosk's one idle timeout, for every step: after IDLE_SECONDS untouched a
+// "Still there?" prompt counts down WARNING_SECONDS, then the kiosk clears the
+// customer and returns to the phone screen, so a walk-away never leaves
+// someone's name or points up for the next person, and a customer holding the
+// tablet (or waiting for staff) isn't sent back without warning. Any tap or key press restarts the
 // wait. No screen has a countdown of its own. At rest (empty phone screen)
 // nothing runs.
 export function KioskIdleGuard() {
@@ -42,7 +43,7 @@ export function KioskIdleGuard() {
       clearTimeout(idleTimer.current)
       idleTimer.current = setTimeout(
         () => setWarningLeft(WARNING_SECONDS),
-        (IDLE_SECONDS - WARNING_SECONDS) * 1000,
+        IDLE_SECONDS * 1000,
       )
     }
     arm()

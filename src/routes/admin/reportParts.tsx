@@ -1,0 +1,280 @@
+import type { ReactNode } from 'react'
+import type { DailyCount } from '../../lib/queries'
+import { cardClass } from '../../components/ui/Card'
+
+// Building blocks for the admin Report page: cards, KPI tiles and the two
+// charts, drawn with plain elements (no chart library).
+
+export function ReportCard({
+  title,
+  subtitle,
+  action,
+  children,
+  className = '',
+}: {
+  title: string
+  subtitle?: string
+  action?: ReactNode
+  children: ReactNode
+  className?: string
+}) {
+  return (
+    <section className={`${cardClass} flex min-w-0 flex-col p-5 ${className}`}>
+      {/* Wraps on narrow screens so an action (e.g. a toggle) keeps its size. */}
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-48">
+          <h2 className="text-base font-semibold text-slate-800">{title}</h2>
+          {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+        </div>
+        {action && <div className="shrink-0">{action}</div>}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+export function Kpi({
+  label,
+  value,
+  sub,
+  loading,
+}: {
+  label: string
+  value: ReactNode
+  sub?: ReactNode
+  loading: boolean
+}) {
+  return (
+    <div className={`${cardClass} min-w-0 p-4`}>
+      <p className="text-xs font-medium text-slate-500">{label}</p>
+      {loading ? (
+        <div className="mt-2 h-8 w-16 animate-pulse rounded bg-slate-200" />
+      ) : (
+        <p className="mt-1 text-3xl font-bold tracking-tight text-slate-900 tabular-nums">{value}</p>
+      )}
+      {sub && !loading && <div className="mt-1 text-xs text-slate-500">{sub}</div>}
+    </div>
+  )
+}
+
+// "↑ 12% vs previous 30 days" / "vs yesterday", green up / red down / grey flat.
+export function Change({ now, before, against }: { now: number; before: number; against: string }) {
+  if (before === 0) {
+    // "No visits yesterday" / "No visits in previous 7 days".
+    const when = against.startsWith('previous') ? `in ${against}` : against
+    return <span>{now === 0 ? 'No change' : 'No visits'} {when}</span>
+  }
+  const pct = Math.round(((now - before) / before) * 100)
+  const tone = pct > 0 ? 'text-emerald-600' : pct < 0 ? 'text-red-600' : 'text-slate-500'
+  return (
+    <span>
+      <span className={`font-semibold ${tone}`}>
+        {pct > 0 ? '↑' : pct < 0 ? '↓' : '→'} {Math.abs(pct)}%
+      </span>{' '}
+      vs {against} ({before})
+    </span>
+  )
+}
+
+interface Bar {
+  key: string
+  label: string // shown under the bar (some) and in its hover tip
+  count: number
+}
+
+// Vertical bars with a few labels under them.
+function Bars({ bars, ariaLabel }: { bars: Bar[]; ariaLabel: string }) {
+  const max = Math.max(1, ...bars.map((d) => d.count))
+  // At most ~6 labels so they never overlap.
+  const every = Math.max(1, Math.ceil(bars.length / 6))
+  return (
+    <div>
+      <div className="flex h-40 items-end gap-px sm:gap-0.5" role="img" aria-label={ariaLabel}>
+        {bars.map((d) => (
+          <div key={d.key} className="group relative flex h-full flex-1 items-end">
+            <div
+              className="w-full rounded-t-sm bg-brand-500 transition-colors group-hover:bg-brand-700"
+              style={{ height: d.count ? `${Math.max(3, (d.count / max) * 100)}%` : '1px' }}
+            />
+            <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 rounded bg-slate-800 px-2 py-1 text-xs whitespace-nowrap text-white group-hover:block">
+              {d.label}: {d.count}
+            </span>
+          </div>
+        ))}
+      </div>
+      {/* Labels are placed at their bar's position but may run past its width,
+          so short bars (30–90 a row on a phone) still get readable dates. */}
+      <div className="relative mt-2 h-4 text-[11px] whitespace-nowrap text-slate-400">
+        {bars.map((d, i) =>
+          i % every === 0 ? (
+            <span key={d.key} className="absolute top-0" style={{ left: `${(i / bars.length) * 100}%` }}>
+              {d.label}
+            </span>
+          ) : null,
+        )}
+      </div>
+    </div>
+  )
+}
+
+// Check-ins per day.
+export function DailyBars({ daily }: { daily: DailyCount[] }) {
+  const bars = daily.map((d) => ({
+    key: d.day,
+    label: new Date(`${d.day}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }),
+    count: d.count,
+  }))
+  return <Bars bars={bars} ariaLabel="Check-ins per day" />
+}
+
+// Check-ins per hour (for a single day), 7am–9pm with earlier / later visits
+// folded into the first / last bar, like the busiest-times grid.
+export function HourlyBars({ heatmap }: { heatmap: number[][] }) {
+  const perHour = heatmap[0].map((_, h) => heatmap.reduce((n, row) => n + row[h], 0))
+  const bars = []
+  for (let h = EARLIEST; h <= LATEST; h++) {
+    const count =
+      h === EARLIEST
+        ? perHour.slice(0, h + 1).reduce((a, b) => a + b, 0)
+        : h === LATEST
+          ? perHour.slice(h).reduce((a, b) => a + b, 0)
+          : perHour[h]
+    const folded =
+      (h === EARLIEST && perHour.slice(0, h).some((n) => n > 0) && `≤${hourLabel(h)}`) ||
+      (h === LATEST && perHour.slice(h + 1).some((n) => n > 0) && `${hourLabel(h)}+`)
+    bars.push({ key: String(h), label: folded || hourLabel(h), count })
+  }
+  return <Bars bars={bars} ariaLabel="Check-ins per hour" />
+}
+
+const hourLabel = (h: number) =>
+  h === 0 ? '12am' : h < 12 ? `${h}am` : h === 12 ? '12pm' : `${h - 12}pm`
+
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+const WEEKDAYS_LONG = ['Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays', 'Sundays']
+
+// Weekday × hour grid; darker = more check-ins. Shows the hours that had any
+// visit, padded to at least 9am–6pm so a quiet range still reads as a day, and
+// capped at 7am–9pm: a stray check-in outside that (a test at midnight, say) is
+// folded into the first / last column ("≤7am", "9pm+") instead of stretching the
+// grid across the whole day.
+const EARLIEST = 7
+const LATEST = 21
+
+export function BusyHeatmap({ heatmap: raw }: { heatmap: number[][] }) {
+  const used = raw[0].map((_, h) => raw.some((row) => row[h] > 0))
+  const firstUsed = used.indexOf(true)
+  const lastUsed = used.lastIndexOf(true)
+  const first = Math.max(EARLIEST, Math.min(9, firstUsed === -1 ? 9 : firstUsed))
+  const last = Math.min(LATEST, Math.max(18, lastUsed))
+  const hours = Array.from({ length: last - first + 1 }, (_, i) => first + i)
+  // Fold out-of-window hours into the edge columns.
+  const heatmap = raw.map((row) =>
+    hours.map((h) =>
+      h === first
+        ? row.slice(0, first + 1).reduce((a, b) => a + b, 0)
+        : h === last
+          ? row.slice(last).reduce((a, b) => a + b, 0)
+          : row[h],
+    ),
+  )
+  const foldsEarly = firstUsed !== -1 && firstUsed < first
+  const foldsLate = lastUsed > last
+  const max = Math.max(0, ...heatmap.flat())
+  const columnLabel = (h: number) =>
+    h === first && foldsEarly ? `≤${hourLabel(h)}` : h === last && foldsLate ? `${hourLabel(h)}+` : hourLabel(h)
+
+  // Busiest slot, written out for a quick read.
+  let peak: { d: number; h: number; n: number } | null = null
+  heatmap.forEach((row, d) =>
+    row.forEach((n, i) => {
+      if (n > 0 && (!peak || n > peak.n)) peak = { d, h: hours[i], n }
+    }),
+  )
+  const peakSlot = peak as { d: number; h: number; n: number } | null
+
+  return (
+    <div>
+      <div className="overflow-x-auto">
+        <table className="w-full border-separate border-spacing-1 text-[11px]">
+          <thead>
+            <tr>
+              <th />
+              {hours.map((h) => (
+                <th key={h} className="font-normal whitespace-nowrap text-slate-400">
+                  {columnLabel(h)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {heatmap.map((row, d) => (
+              <tr key={WEEKDAYS[d]}>
+                <th className="pr-1 text-left font-medium text-slate-500">{WEEKDAYS[d]}</th>
+                {hours.map((h, i) => {
+                  const n = row[i]
+                  // 0 → empty; otherwise 15%..100% of the brand colour.
+                  const alpha = n && max ? 0.15 + 0.85 * (n / max) : 0
+                  return (
+                    <td
+                      key={h}
+                      title={`${WEEKDAYS[d]} ${columnLabel(h)}: ${n} check-in${n === 1 ? '' : 's'}`}
+                      className="h-7 min-w-6 rounded bg-slate-100 text-center font-medium"
+                      style={
+                        n
+                          ? {
+                              backgroundColor: `rgb(160 112 80 / ${alpha})`,
+                              color: alpha > 0.55 ? 'white' : '#4a2610',
+                            }
+                          : undefined
+                      }
+                    >
+                      {n || ''}
+                    </td>
+                  )
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="mt-3 text-xs text-slate-500">
+        {peakSlot
+          ? `Busiest: ${WEEKDAYS_LONG[peakSlot.d]} around ${hourLabel(peakSlot.h)} (${peakSlot.n} check-ins).`
+          : 'No check-ins in this period.'}
+      </p>
+    </div>
+  )
+}
+
+// A label, a value and a thin bar showing its share of the largest row.
+export function ShareRow({
+  label,
+  value,
+  share,
+  right,
+}: {
+  label: ReactNode
+  value: ReactNode
+  share: number // 0..1
+  right?: ReactNode
+}) {
+  return (
+    <li className="py-2">
+      <div className="flex items-baseline justify-between gap-3 text-sm">
+        <span className="min-w-0 truncate text-slate-700">{label}</span>
+        <span className="shrink-0 tabular-nums">
+          <span className="font-semibold text-slate-900">{value}</span>
+          {right && <span className="ml-2 text-slate-500">{right}</span>}
+        </span>
+      </div>
+      <div className="mt-1.5 h-1.5 rounded-full bg-slate-100">
+        <div className="h-full rounded-full bg-brand-400" style={{ width: `${Math.max(2, share * 100)}%` }} />
+      </div>
+    </li>
+  )
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <p className="py-6 text-center text-sm text-slate-400">{children}</p>
+}
