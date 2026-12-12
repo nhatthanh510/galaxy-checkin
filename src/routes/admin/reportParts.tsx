@@ -62,7 +62,7 @@ export function Kpi({
 export function Change({ now, before, against }: { now: number; before: number; against: string }) {
   if (before === 0) {
     // "No visits yesterday" / "No visits in previous 7 days".
-    const when = against.startsWith('previous') ? `in ${against}` : against
+    const when = against.startsWith('previous') || against.startsWith('the same') ? `in ${against}` : against
     return <span>{now === 0 ? 'No change' : 'No visits'} {when}</span>
   }
   const pct = Math.round(((now - before) / before) * 100)
@@ -89,10 +89,14 @@ function Bars({
   bars,
   ariaLabel,
   showValues = false,
+  average,
+  lastIsPartial = false,
 }: {
   bars: Bar[]
   ariaLabel: string
   showValues?: boolean
+  average?: number // draws a dashed "avg" line at this value
+  lastIsPartial?: boolean // the last bar is still counting (today): drawn lighter
 }) {
   const max = Math.max(1, ...bars.map((d) => d.count))
   // At most ~6 labels so they never overlap.
@@ -101,8 +105,18 @@ function Bars({
   const scale = showValues ? 85 : 100
   return (
     <div>
-      <div className="flex h-40 items-end gap-px sm:gap-0.5" role="img" aria-label={ariaLabel}>
-        {bars.map((d) => (
+      <div className="relative flex h-40 items-end gap-px sm:gap-0.5" role="img" aria-label={ariaLabel}>
+        {average != null && average > 0 && (
+          <div
+            className="pointer-events-none absolute inset-x-0 z-[1] border-t border-dashed border-slate-500"
+            style={{ bottom: `${(average / max) * scale}%` }}
+          >
+            <span className="absolute right-0 bottom-0.5 rounded bg-white/85 px-1 text-[11px] font-medium text-slate-600">
+              avg {average.toFixed(1)}
+            </span>
+          </div>
+        )}
+        {bars.map((d, i) => (
           <div key={d.key} className="group relative flex h-full min-w-0 flex-1 flex-col items-center justify-end">
             {showValues && d.count > 0 && (
               <span className="mb-0.5 text-[11px] leading-none font-semibold text-slate-600 tabular-nums">
@@ -110,12 +124,15 @@ function Bars({
               </span>
             )}
             <div
-              className="w-full rounded-t-sm bg-brand-500 transition-colors group-hover:bg-brand-700"
+              className={`w-full rounded-t-sm transition-colors group-hover:bg-brand-700 ${
+                lastIsPartial && i === bars.length - 1 ? 'bg-brand-300' : 'bg-brand-500'
+              }`}
               style={{ height: d.count ? `${Math.max(3, (d.count / max) * scale)}%` : '1px' }}
             />
             {!showValues && (
               <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 hidden -translate-x-1/2 rounded bg-slate-800 px-2 py-1 text-xs whitespace-nowrap text-white group-hover:block">
                 {d.label}: {d.count}
+                {lastIsPartial && i === bars.length - 1 && ' (so far)'}
               </span>
             )}
           </div>
@@ -137,13 +154,29 @@ function Bars({
 }
 
 // Check-ins per day.
-export function DailyBars({ daily }: { daily: DailyCount[] }) {
+export function DailyBars({
+  daily,
+  average,
+  todayPartial = false,
+}: {
+  daily: DailyCount[]
+  average?: number
+  todayPartial?: boolean
+}) {
   const bars = daily.map((d) => ({
     key: d.day,
     label: new Date(`${d.day}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }),
     count: d.count,
   }))
-  return <Bars bars={bars} ariaLabel="Check-ins per day" showValues={bars.length <= 14} />
+  return (
+    <Bars
+      bars={bars}
+      ariaLabel="Check-ins per day"
+      showValues={bars.length <= 14}
+      average={average}
+      lastIsPartial={todayPartial}
+    />
+  )
 }
 
 // Check-ins per hour (for a single day), 7am–9pm with earlier / later visits
@@ -237,7 +270,10 @@ export function BusyHeatmap({ heatmap: raw }: { heatmap: number[][] }) {
           <tbody>
             {heatmap.map((row, d) => (
               <tr key={WEEKDAYS[d]}>
-                <th className="pr-1 text-left font-medium text-slate-500">{WEEKDAYS[d]}</th>
+                {/* Day name with its total for the period, e.g. "Fri (28)". */}
+                <th className="pr-2 text-left font-medium whitespace-nowrap text-slate-500">
+                  {WEEKDAYS[d]} <span className="font-normal text-slate-400">({row.reduce((a, b) => a + b, 0)})</span>
+                </th>
                 {hours.map((h, i) => {
                   const n = row[i]
                   const level = n && max ? heatLevel(n / max) : null
@@ -291,7 +327,8 @@ export function ShareRow({
         <span className="min-w-0 truncate text-slate-700">{label}</span>
         <span className="shrink-0 tabular-nums">
           <span className="font-semibold text-slate-900">{value}</span>
-          {right && <span className="ml-2 text-slate-500">{right}</span>}
+          {/* A fixed-width column, kept even when empty, so counts line up. */}
+          {right !== undefined && <span className="ml-2 inline-block min-w-12 text-right text-slate-500">{right}</span>}
         </span>
       </div>
       <div className="mt-1.5 h-1.5 rounded-full bg-slate-100">

@@ -1,9 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
   UNASSIGNED_BRANCH,
   reportRangeDays,
   useBranches,
   useReport,
+  ARRIVAL_SHIFT_HOURS,
 } from '../../lib/queries'
 import type { ReportBranch, ReportRange } from '../../lib/queries'
 import { localDateFromInput, toDateInputValue } from '../../lib/day'
@@ -30,6 +32,27 @@ const PRESETS: { value: Preset; label: string }[] = [
   { value: 30, label: '30 days' },
 ]
 const ALL = '__all__'
+// Visits are recorded at checkout. The hour charts show an estimated check-in
+// time by default (checkout minus ARRIVAL_SHIFT_HOURS), or the checkout time.
+type TimeBasis = 'checkout' | 'checkin'
+const TIME_NOTE: Record<TimeBasis, string> = {
+  checkout: 'checkout time',
+  checkin: `est. check-in (checkout − ${ARRIVAL_SHIFT_HOURS} h)`,
+}
+
+// Check-in / Checkout switch for the hour charts (both cards share it).
+function TimeBasisToggle({ value, onChange }: { value: TimeBasis; onChange: (v: TimeBasis) => void }) {
+  return (
+    <div className="inline-flex overflow-hidden rounded-lg border border-slate-300 whitespace-nowrap max-sm:[&>button]:px-2 max-sm:[&>button]:text-[13px]">
+      <DateChip active={value === 'checkin'} onClick={() => onChange('checkin')}>
+        Check-in (est.)
+      </DateChip>
+      <DateChip active={value === 'checkout'} onClick={() => onChange('checkout')} bordered>
+        Checkout
+      </DateChip>
+    </div>
+  )
+}
 
 // The last `days` days including today, as [start, end) local midnights.
 function lastDays(days: number): ReportRange {
@@ -39,6 +62,16 @@ function lastDays(days: number): ReportRange {
   const start = new Date(end)
   start.setDate(start.getDate() - days)
   return { start, end }
+}
+
+const fmtDay = (d: Date) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+
+// ?period=… → a preset; anything unknown falls back to Today.
+function parsePeriod(v: string | null): Preset | 'custom' {
+  if (v === 'yesterday' || v === 'custom') return v
+  if (v === '7') return 7
+  if (v === '30') return 30
+  return 'today'
 }
 
 function presetRange(p: Preset): ReportRange {
@@ -53,29 +86,44 @@ function presetRange(p: Preset): ReportRange {
 }
 
 // Admin Report: how the salon is doing over a period — check-ins (vs the
-// previous period), new vs returning customers, busiest times, top services,
-// and rewards given.
+// previous period), average per day, new customers, busiest times, top
+// services, and rewards given.
 export function Report() {
-  const [preset, setPreset] = useState<Preset | 'custom'>('today')
-  const [customFrom, setCustomFrom] = useState(() => lastDays(30).start)
-  const [customTo, setCustomTo] = useState(() => {
-    const d = new Date()
-    d.setHours(0, 0, 0, 0)
-    return d
-  })
-  const [branchValue, setBranchValue] = useState<string>(ALL)
+  // The filters live in the page address (?period=30&branch=…&time=checkout),
+  // so a refresh or a shared link keeps them. Defaults are left out of it.
+  const [params, setParams] = useSearchParams()
+  const setParam = (key: string, value: string | null) =>
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev)
+        if (value == null) next.delete(key)
+        else next.set(key, value)
+        return next
+      },
+      { replace: true },
+    )
 
-  const range = useMemo<ReportRange>(() => {
-    if (preset !== 'custom') return presetRange(preset)
-    const end = new Date(customTo)
+  const preset = parsePeriod(params.get('period'))
+  const setPreset = (p: Preset | 'custom') => setParam('period', p === 'today' ? null : String(p))
+  const fromParam = params.get('from')
+  const toParam = params.get('to')
+  const branchValue = params.get('branch') ?? ALL
+  const setBranchValue = (v: string) => setParam('branch', v === ALL ? null : v)
+
+  const { range, customFrom, customTo } = useMemo(() => {
+    const today = lastDays(1).start
+    const from = (fromParam && localDateFromInput(fromParam)) || lastDays(30).start
+    const to = (toParam && localDateFromInput(toParam)) || today
+    if (preset !== 'custom') return { range: presetRange(preset), customFrom: from, customTo: to }
+    const end = new Date(to)
     end.setDate(end.getDate() + 1)
-    return { start: customFrom, end }
-  }, [preset, customFrom, customTo])
+    return { range: { start: from, end } as ReportRange, customFrom: from, customTo: to }
+  }, [preset, fromParam, toParam])
+  const setCustomFrom = (d: Date) => setParam('from', toDateInputValue(d))
+  const setCustomTo = (d: Date) => setParam('to', toDateInputValue(d))
   const days = reportRangeDays(range)
   const periodLabel = `${days} day${days === 1 ? '' : 's'}`
   // What the check-ins figure is compared with: the same length just before.
-  const against =
-    days === 1 ? (preset === 'today' ? 'yesterday' : 'the day before') : `previous ${periodLabel}`
   const isOneDay = days === 1
 
   const branch: ReportBranch = branchValue === ALL ? null : branchValue
@@ -88,13 +136,29 @@ export function Report() {
 
   const report = useReport(range, branch)
   const r = report.data
+  // While the period is still running, both sides stop at the same time of day.
+  const sameTime = r?.partial ?? false
+  const against =
+    days === 1
+      ? preset === 'today'
+        ? sameTime ? 'this time yesterday' : 'yesterday'
+        : 'the day before'
+      : sameTime
+        ? `the same point of the previous ${periodLabel}`
+        : `previous ${periodLabel}`
   const loading = report.isLoading
 
   const visitors = r ? r.newCustomers + r.returningCustomers : 0
   const newShare = visitors ? r!.newCustomers / visitors : 0
   const topService = r?.services[0]?.count ?? 0
   const topReward = r?.rewards[0]?.count ?? 0
-  const heatmap = r?.heatmap ?? Array.from({ length: 7 }, () => Array<number>(24).fill(0))
+  // Estimated check-in by default; ?time=checkout switches to checkout time.
+  const timeBasis: TimeBasis = params.get('time') === 'checkout' ? 'checkout' : 'checkin'
+  const setTimeBasis = (v: TimeBasis) => setParam('time', v === 'checkout' ? 'checkout' : null)
+  const heatmap =
+    (timeBasis === 'checkin' ? r?.arrivalHeatmap : r?.heatmap) ??
+    Array.from({ length: 7 }, () => Array<number>(24).fill(0))
+  const timeToggle = <TimeBasisToggle value={timeBasis} onChange={setTimeBasis} />
 
   return (
     <div className="min-w-0 space-y-5">
@@ -158,19 +222,32 @@ export function Report() {
         </p>
       )}
 
-      {/* Headline numbers. */}
-      <div className="grid gap-3 sm:grid-cols-3">
+      {/* Headline numbers. The per-day average only means something over
+          several days, so a single day shows three. */}
+      <div className={`grid gap-3 sm:grid-cols-2 ${isOneDay ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
         <Kpi
           label="Check-ins"
           loading={loading}
           value={r?.checkins ?? 0}
-          sub={r && <Change now={r.checkins} before={r.prevCheckins} against={against} />}
+          sub={r && <Change now={r.checkinsSoFar} before={r.prevCheckins} against={against} />}
         />
+        {!isOneDay && (
+          <Kpi
+            label="Average per day"
+            loading={loading}
+            value={r ? (r.checkins / r.daysElapsed).toFixed(1) : '0'}
+            sub={r && `over ${r.daysElapsed} day${r.daysElapsed === 1 ? '' : 's'}${r.partial ? ', today so far' : ''}`}
+          />
+        )}
         <Kpi
           label="New customers"
           loading={loading}
           value={r?.newCustomers ?? 0}
-          sub={visitors ? `${Math.round(newShare * 100)}% of ${visitors} visitor${visitors === 1 ? '' : 's'}` : 'No visitors'}
+          sub={
+            visitors
+              ? `${Math.round(newShare * 100)}% of ${visitors} visitor${visitors === 1 ? '' : 's'} · ${r!.returningCustomers} returning`
+              : 'No visitors'
+          }
         />
         <Kpi
           label="Rewards redeemed"
@@ -183,20 +260,35 @@ export function Report() {
       {/* One day → by hour; longer → by day. */}
       <ReportCard
         title={isOneDay ? 'Check-ins by hour' : 'Check-ins per day'}
-        subtitle={isOneDay ? range.start.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) : `Last ${periodLabel}`}
+        subtitle={
+          isOneDay
+            ? `${range.start.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })} · ${TIME_NOTE[timeBasis]}`
+            : preset === 'custom'
+              ? `${fmtDay(range.start)} – ${fmtDay(new Date(range.end.getTime() - 86_400_000))}`
+              : `Last ${periodLabel}`
+        }
+        action={isOneDay ? timeToggle : undefined}
       >
         {loading ? (
           <div className="h-40 animate-pulse rounded bg-slate-100" />
         ) : isOneDay ? (
           <HourlyBars heatmap={heatmap} />
         ) : (
-          <DailyBars daily={r?.daily ?? []} />
+          <DailyBars
+            daily={r?.daily ?? []}
+            average={r ? r.checkins / r.daysElapsed : undefined}
+            todayPartial={r?.partial}
+          />
         )}
       </ReportCard>
 
       {/* A single day has one weekday: the hourly chart above covers it. */}
       {!isOneDay && (
-        <ReportCard title="Busiest days and times" subtitle="Check-ins by weekday and hour, for staffing.">
+        <ReportCard
+          title="Busiest days and times"
+          subtitle={`By weekday and hour, for staffing · ${TIME_NOTE[timeBasis]}`}
+          action={timeToggle}
+        >
           {loading ? <div className="h-56 animate-pulse rounded bg-slate-100" /> : <BusyHeatmap heatmap={heatmap} />}
         </ReportCard>
       )}
@@ -218,7 +310,12 @@ export function Report() {
             {r.services.slice(0, 8).map((s) => (
               <ShareRow
                 key={s.id}
-                label={s.name}
+                label={
+                  <>
+                    {s.name}
+                    {s.group && <span className="ml-1.5 text-xs text-slate-400">· {s.group}</span>}
+                  </>
+                }
                 value={`×${s.count}`}
                 share={topService ? s.count / topService : 0}
               />
@@ -227,89 +324,50 @@ export function Report() {
         )}
       </ReportCard>
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        <ReportCard
-          title="New vs returning"
-          subtitle="Unique customers who visited. New = first visit ever in this period."
-        >
-          {loading ? (
-            <div className="h-24 animate-pulse rounded bg-slate-100" />
-          ) : visitors === 0 ? (
-            <Empty>No visitors in this period.</Empty>
-          ) : (
-            <div>
-              <div className="flex h-4 overflow-hidden rounded-full bg-slate-100">
-                <div className="bg-emerald-500" style={{ width: `${newShare * 100}%` }} />
-                <div className="bg-brand-500" style={{ width: `${(1 - newShare) * 100}%` }} />
-              </div>
-              <dl className="mt-4 grid grid-cols-2 gap-4">
-                <div>
-                  <dt className="flex items-center gap-2 text-sm text-slate-500">
-                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> New
-                  </dt>
-                  <dd className="mt-1 text-2xl font-bold tabular-nums">
-                    {r!.newCustomers}{' '}
-                    <span className="text-sm font-medium text-slate-400">{Math.round(newShare * 100)}%</span>
-                  </dd>
-                </div>
-                <div>
-                  <dt className="flex items-center gap-2 text-sm text-slate-500">
-                    <span className="h-2.5 w-2.5 rounded-full bg-brand-500" /> Returning
-                  </dt>
-                  <dd className="mt-1 text-2xl font-bold tabular-nums">
-                    {r!.returningCustomers}{' '}
-                    <span className="text-sm font-medium text-slate-400">
-                      {100 - Math.round(newShare * 100)}%
-                    </span>
-                  </dd>
-                </div>
-              </dl>
-            </div>
-          )}
-        </ReportCard>
-
-        <ReportCard
-          title="Rewards redeemed"
-          subtitle={
-            branch
-              ? 'Counted at the branch where the customer checked in that day.'
-              : 'Points rewards and birthday rewards taken.'
-          }
-        >
-          {loading ? (
-            <div className="h-24 animate-pulse rounded bg-slate-100" />
-          ) : !r?.rewards.length ? (
-            <Empty>No rewards redeemed in this period.</Empty>
-          ) : (
-            <>
-              <ul className="divide-y divide-slate-100">
-                {r.rewards.map((rw) => (
-                  <ShareRow
-                    key={rw.label}
-                    label={
-                      <>
-                        {rw.label}
-                        {rw.rewardType && rw.rewardValue != null && (
-                          <span className="ml-2 text-xs text-slate-400">
-                            {formatReward(rw.rewardType, rw.rewardValue)}
-                          </span>
-                        )}
-                      </>
-                    }
-                    value={`×${rw.count}`}
-                    right={rw.dollars != null ? formatMoney(rw.dollars) : '% off'}
-                    share={topReward ? rw.count / topReward : 0}
-                  />
-                ))}
-              </ul>
-              <p className="mt-3 text-xs text-slate-500">
-                {formatMoney(r.rewardDollars)} given in $-off rewards. % rewards depend on the bill,
-                which isn't recorded.
-              </p>
-            </>
-          )}
-        </ReportCard>
-      </div>
+      <ReportCard
+        title="Rewards redeemed"
+        subtitle={
+          branch
+            ? 'Counted at the branch where the customer checked in that day.'
+            : 'Points rewards and birthday rewards taken.'
+        }
+      >
+        {loading ? (
+          <div className="h-24 animate-pulse rounded bg-slate-100" />
+        ) : !r?.rewards.length ? (
+          <Empty>No rewards redeemed in this period.</Empty>
+        ) : (
+          <>
+            <ul className="divide-y divide-slate-100">
+              {r.rewards.map((rw) => (
+                <ShareRow
+                  key={rw.label}
+                  label={
+                    <>
+                      {rw.label}
+                      {rw.rewardType && (
+                        <span className="ml-2 text-xs text-slate-400">
+                          {rw.rewardValue != null
+                            ? formatReward(rw.rewardType, rw.rewardValue)
+                            : '% off by tier' /* birthday: percent depends on the tier */}
+                        </span>
+                      )}
+                    </>
+                  }
+                  value={`×${rw.count}`}
+                  // $ given for fixed rewards; blank for % rewards (the bill isn't recorded).
+                  right={rw.dollars != null ? formatMoney(rw.dollars) : ''}
+                  share={topReward ? rw.count / topReward : 0}
+                />
+              ))}
+            </ul>
+            <p className="mt-3 text-xs text-slate-500">
+              {formatMoney(r.rewardDollars)} given in $-off rewards. % rewards depend on the bill,
+              which isn't recorded.
+            </p>
+          </>
+        )}
+      </ReportCard>
     </div>
   )
 }

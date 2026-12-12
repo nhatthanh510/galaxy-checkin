@@ -96,7 +96,7 @@ export { useSendCampaign } from './useSendCampaign'
 export type { SendCampaignInput, CampaignResult } from './useSendCampaign'
 
 // Admin Report page.
-export { useReport, reportRangeDays } from './useReport'
+export { useReport, reportRangeDays, ARRIVAL_SHIFT_HOURS } from './useReport'
 export type {
   ReportData,
   ReportRange,

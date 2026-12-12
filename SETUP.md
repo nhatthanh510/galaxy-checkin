@@ -36,7 +36,7 @@ local Supabase project. Config lives in `supabase/config.jsonc`.
 - `yarn db:stop` — stop the containers (data is kept in a Docker volume).
 - `yarn db:seed:report` — load a year of sample activity for the admin **Report**
   (`supabase/seed.local-report.sql`: 180 "Sample …" customers with phones `0499 000 001`–`180`,
-  three "Sample" branches, ~2,000 check-ins ending today). Re-run it any time for fresh dates;
+  three "Sample" branches, ~2,000 check-ins up to now). Re-run it any time for fresh dates;
   each run replaces the previous one. `yarn db:reset` loads it too.
 - `yarn db:seed:report:clear` — remove that sample data again.
 - `yarn dev:remote` — run the dev server against the hosted project in `.env` instead.

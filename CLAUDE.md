@@ -239,7 +239,10 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
     period, new vs returning customers, busiest days and times, top services (by times
     picked — no prices or payment data), and rewards redeemed ($ for fixed rewards only).
     `useReport` (`src/lib/queries/useReport.ts`) read through admin RLS and aggregate in the browser
-    (local time) — no migration. Redeems carry no check-in/branch, so with a branch
+    (local time) — no migration. The shop records a visit at **checkout**, so the hour
+    charts show an estimated check-in time by default (checkout − `ARRIVAL_SHIFT_HOURS`,
+    1 h), with a toggle back to the checkout time. Filters live in the URL (`?period=30&branch=…&time=checkout`).
+    While a period is still running, the comparison stops at the same point ("this time yesterday"). Redeems carry no check-in/branch, so with a branch
     filter a redeem counts where that customer checked in the same day; the reward
     labels rely on the `Redeemed: ` / `Reward: ` / `Birthday discount claimed` reasons.
   - **Not yet built**: staff live queue / status transitions, and awarding points on

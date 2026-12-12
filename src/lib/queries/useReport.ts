@@ -29,6 +29,9 @@ export interface DailyCount {
 export interface ServiceStat {
   id: string
   name: string
+  // The service's group (category). Several groups can have a service with the
+  // same name ("extra for French" under SNS and under Manicure), so it's shown.
+  group: string
   count: number
 }
 
@@ -44,6 +47,13 @@ export interface RewardStat {
 
 export interface ReportData {
   checkins: number
+  // The comparison. While the period is still running (it includes today),
+  // both sides stop at the same point: check-ins so far vs the previous
+  // period up to the same time ("this time yesterday").
+  partial: boolean
+  checkinsSoFar: number
+  // Days of the period that have started (today counts), for the per-day average.
+  daysElapsed: number
   prevCheckins: number
   daily: DailyCount[]
   // Unique customers who visited in the range: first-ever visit in the range
@@ -51,7 +61,9 @@ export interface ReportData {
   newCustomers: number
   returningCustomers: number
   // [weekday 0=Mon..6=Sun][hour 0..23] check-in counts.
+  // [weekday Mon=0][hour] by checkout time, and by estimated check-in time.
   heatmap: number[][]
+  arrivalHeatmap: number[][]
   services: ServiceStat[]
   checkinsWithServices: number
   rewards: RewardStat[]
@@ -91,6 +103,11 @@ async function fetchAll<T>(
 
 const dayKey = (iso: string) => toDateInputValue(new Date(iso))
 
+// The shop records a visit when the customer pays, not when they arrive. The
+// hour charts can show either that checkout time (default) or an estimated
+// check-in time, assuming a visit took about this long.
+export const ARRIVAL_SHIFT_HOURS = 1
+
 // Monday-first weekday index (Date.getDay() is Sunday-first).
 const weekdayMon0 = (d: Date) => (d.getDay() + 6) % 7
 
@@ -125,7 +142,14 @@ export function useReport(range: ReportRange, branch: ReportBranch) {
         return q.order('created_at').range(from, to)
       })
       const current = rows.filter((r) => r.created_at >= startISO)
-      const prevCheckins = rows.length - current.length
+      const nowMs = Date.now()
+      const partial = range.start.getTime() < nowMs && nowMs < range.end.getTime()
+      const elapsed = (partial ? nowMs : range.end.getTime()) - range.start.getTime()
+      const cutoffISO = new Date(range.start.getTime() + elapsed).toISOString()
+      const prevCutoffISO = new Date(prevStart.getTime() + elapsed).toISOString()
+      const checkinsSoFar = current.filter((r) => r.created_at < cutoffISO).length
+      const daysElapsed = Math.max(1, Math.ceil(elapsed / 86_400_000))
+      const prevCheckins = rows.filter((r) => r.created_at < startISO && r.created_at < prevCutoffISO).length
 
       // Daily series: every day of the range, zero-filled.
       const perDay = new Map<string, number>()
@@ -136,11 +160,15 @@ export function useReport(range: ReportRange, branch: ReportBranch) {
         daily.push({ day: key, count: perDay.get(key) ?? 0 })
       }
 
-      // Busiest times.
+      // Busiest times, two ways: by checkout (when the visit was recorded) and
+      // by estimated check-in (checkout minus ARRIVAL_SHIFT_HOURS).
       const heatmap = Array.from({ length: 7 }, () => Array<number>(24).fill(0))
+      const arrivalHeatmap = Array.from({ length: 7 }, () => Array<number>(24).fill(0))
       for (const r of current) {
-        const d = new Date(r.created_at)
-        heatmap[weekdayMon0(d)][d.getHours()] += 1
+        const out = new Date(r.created_at)
+        heatmap[weekdayMon0(out)][out.getHours()] += 1
+        const est = new Date(out.getTime() - ARRIVAL_SHIFT_HOURS * 3_600_000)
+        arrivalHeatmap[weekdayMon0(est)][est.getHours()] += 1
       }
 
       // New vs returning: a visitor is returning if they have ANY earlier
@@ -165,10 +193,10 @@ export function useReport(range: ReportRange, branch: ReportBranch) {
       // the salon doesn't keep them in the app.
       const { data: serviceRows, error: serviceError } = await sb
         .from('service')
-        .select('id, name')
+        .select('id, name, category')
       if (serviceError) throw serviceError
       const serviceById = new Map(
-        (serviceRows as { id: string; name: string }[]).map((s) => [s.id, s.name]),
+        (serviceRows as { id: string; name: string; category: string | null }[]).map((s) => [s.id, s]),
       )
       const serviceCounts = new Map<string, number>()
       let checkinsWithServices = 0
@@ -179,7 +207,8 @@ export function useReport(range: ReportRange, branch: ReportBranch) {
       }
       const services: ServiceStat[] = [...serviceCounts]
         .map(([id, count]) => {
-          return { id, name: serviceById.get(id) ?? 'Deleted service', count }
+          const s = serviceById.get(id)
+          return { id, name: s?.name ?? 'Deleted service', group: s?.category ?? '', count }
         })
         .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
 
@@ -229,11 +258,15 @@ export function useReport(range: ReportRange, branch: ReportBranch) {
 
       return {
         checkins: current.length,
+        partial,
+        checkinsSoFar,
+        daysElapsed,
         prevCheckins,
         daily,
         newCustomers: visitorIds.filter((id) => !seenBefore.has(id)).length,
         returningCustomers: visitorIds.filter((id) => seenBefore.has(id)).length,
         heatmap,
+        arrivalHeatmap,
         services,
         checkinsWithServices,
         rewards,

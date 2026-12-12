@@ -2,8 +2,8 @@
 --
 -- Loaded by `yarn db:reset` (supabase/config.jsonc) and re-runnable at any time
 -- with `yarn db:seed:report`: every run first deletes the previous sample data,
--- then builds a fresh year that ends today (including the rest of today, so
--- the Today and Yesterday views always have a full day to show).
+-- then builds a fresh year that ends now (nothing is dated in the future, like
+-- real data: run it again later in the day for a fuller Today).
 --
 -- Everything it creates is tagged so it can't be mistaken for real data:
 --   customers  name "Sample …", phone 0499 000 001 – 0499 000 180
@@ -69,6 +69,7 @@ begin
       hr := 9 + least(10, floor((random() + random() + random()) * 3.3)::int)
               + case when extract(isodow from d) in (5, 6) and random() < 0.3 then 1 else 0 end;
       ts := (d + make_time(least(hr, 20), floor(random() * 60)::int, 0)) at time zone tz;
+      exit when ts > now();  -- like real data, nothing in the future
       ok := random() >= 0.02;  -- ~2% cancelled
 
       insert into checkin (customer_id, status, created_at, branch_id)
@@ -113,6 +114,7 @@ begin
                          and (k.created_at at time zone tz)::date = d) then
         hr := 9 + least(10, floor((random() + random() + random()) * 3.3)::int);
         ts := (d + make_time(hr, floor(random() * 60)::int, 0)) at time zone tz;
+        continue when ts > now();
         insert into checkin (customer_id, status, created_at, branch_id)
         values (cust, 'completed', ts, home) returning id into ck;
         insert into checkin_service (checkin_id, service_id)
