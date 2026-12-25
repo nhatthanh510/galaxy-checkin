@@ -14,7 +14,11 @@ const emptyState: FlowState = {
 export function KioskFlowProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<FlowState>(emptyState)
 
-  const setPhone = useCallback((phone: string) => setState((s) => ({ ...s, phone })), [])
+  const setPhone = useCallback(
+    (phone: string | ((current: string) => string)) =>
+      setState((s) => ({ ...s, phone: typeof phone === 'function' ? phone(s.phone) : phone })),
+    [],
+  )
   const setName = useCallback((name: string) => setState((s) => ({ ...s, name })), [])
   const setBirthday = useCallback(
     (birthday: string | null) => setState((s) => ({ ...s, birthday })),

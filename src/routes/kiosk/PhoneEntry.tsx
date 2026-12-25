@@ -48,11 +48,11 @@ export function PhoneEntry() {
 
   const onDigit = (d: string) => {
     setForcePrompted(false)
-    flow.setPhone(normalizePhone(digits + d))
+    flow.setPhone((current) => normalizePhone(current + d))
   }
   const onDelete = () => {
     setForcePrompted(false)
-    flow.setPhone(digits.slice(0, -1))
+    flow.setPhone((current) => current.slice(0, -1))
   }
   const onClear = () => {
     setForcePrompted(false)
