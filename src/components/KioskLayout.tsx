@@ -103,7 +103,9 @@ export function KioskLayout({ children, showStartOver = true }: KioskLayoutProps
         {/* Mobile only: branch on its own line under the logo. */}
         <div className="mt-2 flex sm:hidden">{branchChip}</div>
       </header>
-      <main className="min-h-0 flex-1 flex flex-col px-4 pb-10 sm:px-8">{children}</main>
+      {/* The document is locked on the kiosk (html.kiosk-lock), so a screen
+          taller than the viewport scrolls here instead — without chaining. */}
+      <main className="min-h-0 flex-1 flex flex-col overflow-y-auto overscroll-contain px-4 pb-10 sm:px-8">{children}</main>
     </div>
   )
 }

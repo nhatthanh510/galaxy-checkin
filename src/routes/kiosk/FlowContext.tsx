@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import type { Customer } from '../../types'
 import { FlowContext, type FlowContextValue, type FlowState } from './kioskFlowContext'
 
@@ -14,7 +14,11 @@ const emptyState: FlowState = {
 export function KioskFlowProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<FlowState>(emptyState)
 
-  const setPhone = useCallback((phone: string) => setState((s) => ({ ...s, phone })), [])
+  const setPhone = useCallback(
+    (phone: string | ((current: string) => string)) =>
+      setState((s) => ({ ...s, phone: typeof phone === 'function' ? phone(s.phone) : phone })),
+    [],
+  )
   const setName = useCallback((name: string) => setState((s) => ({ ...s, name })), [])
   const setBirthday = useCallback(
     (birthday: string | null) => setState((s) => ({ ...s, birthday })),
@@ -39,6 +43,13 @@ export function KioskFlowProvider({ children }: { children: ReactNode }) {
     [],
   )
   const reset = useCallback(() => setState(emptyState), [])
+
+  // Lock the document while any kiosk screen is up (no page scroll / bounce /
+  // double-tap zoom on the tablet — see `html.kiosk-lock` in index.css).
+  useEffect(() => {
+    document.documentElement.classList.add('kiosk-lock')
+    return () => document.documentElement.classList.remove('kiosk-lock')
+  }, [])
 
   const value = useMemo<FlowContextValue>(
     () => ({

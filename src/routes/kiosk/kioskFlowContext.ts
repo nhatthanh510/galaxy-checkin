@@ -16,7 +16,9 @@ export interface FlowState {
 }
 
 export interface FlowContextValue extends FlowState {
-  setPhone: (phone: string) => void
+  // Takes the new digits, or an updater of the current ones. Key presses use the
+  // updater so two presses handled before a re-render can't overwrite each other.
+  setPhone: (phone: string | ((current: string) => string)) => void
   setName: (name: string) => void
   setBirthday: (birthday: string | null) => void
   setConsent: (consent: boolean) => void
