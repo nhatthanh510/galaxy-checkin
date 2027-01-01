@@ -31,6 +31,7 @@ src/
   types/           # Shared TypeScript types (mirror the DB schema)
 supabase/
   migrations/      # SQL schema migrations (source of truth for the DB)
+  schemas/         # Readable copy of the current schema, one file per object
   functions/       # Edge Functions (e.g. send-sms)
 ```
 
@@ -129,6 +130,18 @@ new), and fire the confirmation SMS. Redeeming a reward keeps the visit's +1 poi
 - **TypeScript strict**; no `any`. Derive types from the DB schema where possible.
 - **Supabase is the source of truth**: all schema changes go through a migration in
   `supabase/migrations/`. Do not edit tables only in the dashboard.
+- **`supabase/schemas/` is the readable copy of the schema** (one file per table, function
+  and type, in the Supabase CLI's declarative layout; `declarative_schema_path` in
+  `supabase/config.jsonc`). Read it to see an object's current definition instead of tracing
+  it through the migrations. It is never applied: `db start`, `db reset` and the hosted
+  `db push` only run `supabase/migrations/`. To change the schema, edit the files there and
+  run `yarn db:migration <name>`, which writes a migration with just the difference; review
+  it (add `if not exists` / `drop … if exists` guards where a half-applied push would
+  otherwise break a re-run), apply it, then `yarn db:types`. Data changes are written by hand.
+  CI fails a PR where the folder and the migrations differ. Don't rewrite the folder with
+  `db schema declarative generate --overwrite` without re-checking
+  `public/tables/app_settings.sql`: its two range constraints are written with `BETWEEN`, as
+  the migrations do, because the generator's own spelling of them reads back as a change.
 - **Generated database types**: `src/types/database.types.ts` is generated from the local
   database by `yarn db:types` (never hand-edit it) and types the Supabase client
   (`getSupabase()` returns `SupabaseClient<Database>`), so table, column and RPC argument
@@ -172,6 +185,7 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
 - `yarn db:start` / `yarn db:stop` / `yarn db:status` — local Supabase in **Docker**
   (CLI is a devDependency; config in `supabase/config.jsonc`, ports 553xx)
 - `yarn db:reset` — wipe the local DB and re-apply migrations + seeds
+- `yarn db:migration <name>` — write a migration for what changed in `supabase/schemas/`
 - `yarn db:types` — regenerate `src/types/database.types.ts` from the local database
 - `yarn dev` uses the local stack via `.env.development.local`; `yarn dev:remote` uses
   the hosted project in `.env`. Seeded logins: `admin@galaxy.local` / `staff@galaxy.local`,

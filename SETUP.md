@@ -41,15 +41,32 @@ local Supabase project. Config lives in `supabase/config.jsonc`.
 - `yarn db:seed:report:clear` — remove that sample data again.
 - `yarn dev:remote` — run the dev server against the hosted project in `.env` instead.
 
-New migrations: add the file under `supabase/migrations/` and test it locally
-(`yarn supabase migration up` keeps your local data; `yarn db:reset` starts clean). Then run
-`yarn db:types` and commit the updated `src/types/database.types.ts` with the migration. You don't
-apply it to the hosted project yourself: **merging to `main` does it** — see below.
+### Changing the schema
+
+`supabase/schemas/` is the readable copy of the database: one file per table, function and
+type, showing its current definition (so you don't have to read 20 migrations to see what
+`create_checkin` looks like today). It is never applied to a database — migrations still do
+all the work.
+
+1. Edit the files in `supabase/schemas/` (or add one for a new table / function).
+2. `yarn db:migration <name>` writes a migration containing just the difference.
+3. Review it. Generated SQL is plain `CREATE` / `ALTER`; if a statement could fail halfway on
+   the hosted database, add the guards the older migrations use (`if not exists`,
+   `drop … if exists` first).
+4. `yarn supabase migration up` applies it locally (keeps your data; `yarn db:reset` starts
+   clean), then `yarn db:types` and commit the schema files, the migration and the types.
+
+Data changes (inserts, updates, backfills) are not generated: write those by hand in a new
+file under `supabase/migrations/`. Writing a schema migration by hand still works too, as long
+as `supabase/schemas/` is updated to match — CI checks the two agree.
+
+You don't apply migrations to the hosted project yourself: **merging to `main` does it**.
 
 ### CI and hosted migrations (`.github/workflows/ci.yml`)
 
 - Every pull request: typecheck, lint and build, plus a fresh Postgres with every migration
-  applied from scratch and a check that `src/types/database.types.ts` is up to date.
+  applied from scratch, a check that `src/types/database.types.ts` is up to date, and a
+  check that `supabase/schemas/` matches the migrations.
 - A push to `main` (or Actions → CI → **Run workflow** on `main`) then links the hosted project
   and runs `supabase db push --remote`: a dry run listing what will be applied, the push, then
   the migration list. The hosted database is never reset or seeded.

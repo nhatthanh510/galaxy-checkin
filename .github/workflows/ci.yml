@@ -45,7 +45,7 @@ jobs:
       - run: yarn build
 
   database:
-    name: Migrations, generated types
+    name: Migrations, generated types, schema folder
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -66,6 +66,14 @@ jobs:
           yarn db:types
           git diff --exit-code src/types/database.types.ts || {
             echo "::error file=src/types/database.types.ts::Out of date. Run 'yarn db:types' and commit the result."
+            exit 1
+          }
+      # supabase/schemas (what people read and edit) must describe exactly what the migrations
+      # build. --exit-code prints the difference and exits 2 when there is one.
+      - name: supabase/schemas matches the migrations
+        run: |
+          yarn supabase db schema declarative sync --exit-code || {
+            echo "::error::supabase/schemas and supabase/migrations differ. Run 'yarn db:migration <name>' and commit the generated migration (or update supabase/schemas to match)."
             exit 1
           }
 
