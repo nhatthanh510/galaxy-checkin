@@ -39,6 +39,26 @@ body {
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
 }
 
+/* Kiosk lock (class set on <html> while a kiosk screen is mounted — see
+   KioskFlowProvider). Every kiosk screen fills the viewport and scrolls inside
+   its own container, so the document itself must never move. On iPad Safari it
+   otherwise rubber-bands when a tap drifts a few pixels, and a quick double tap
+   on a key (e.g. "00") zooms/pans the page — both swallow key presses.
+   - position: fixed on body is what reliably stops the iOS bounce.
+   - touch-action: manipulation turns off double-tap zoom for everything inside.
+   Admin pages scroll with the document, so this is NOT applied there. */
+html.kiosk-lock,
+html.kiosk-lock body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html.kiosk-lock body {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  touch-action: manipulation;
+}
+
 /* Slim, theme-aware scrollbar for scrollable popovers (e.g. the dark kiosk
    dropdown) — the default OS bar looks heavy/ugly on the dark panels. */
 .scrollbar-slim {

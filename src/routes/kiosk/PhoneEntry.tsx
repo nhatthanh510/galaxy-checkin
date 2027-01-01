@@ -48,11 +48,11 @@ export function PhoneEntry() {
 
   const onDigit = (d: string) => {
     setForcePrompted(false)
-    flow.setPhone(normalizePhone(digits + d))
+    flow.setPhone((current) => normalizePhone(current + d))
   }
   const onDelete = () => {
     setForcePrompted(false)
-    flow.setPhone(digits.slice(0, -1))
+    flow.setPhone((current) => current.slice(0, -1))
   }
   const onClear = () => {
     setForcePrompted(false)
@@ -150,7 +150,7 @@ export function PhoneEntry() {
     // First step: no back arrow, and it drives its own rewards prompt so the
     // shared header link/banner is suppressed here.
     <KioskLayout showStartOver={false}>
-      <div className="mx-auto grid w-full max-w-6xl min-h-0 flex-1 grid-cols-1 items-start gap-6 overflow-y-auto py-4 lg:grid-cols-2 lg:items-center lg:gap-10 lg:overflow-visible lg:py-0">
+      <div className="mx-auto grid w-full max-w-6xl min-h-0 flex-1 grid-cols-1 items-start gap-4 overflow-y-auto overscroll-contain lg:grid-cols-2 lg:items-center lg:gap-10 lg:overflow-visible">
         {/* Left: loyalty program info card, always visible. */}
         <div className="order-2 lg:order-1">
           <LoyaltyCarousel programs={carouselPrograms} />
@@ -210,7 +210,7 @@ export function PhoneEntry() {
         </div>
       </div>
 
-      <div className="mx-auto mt-8 w-full max-w-6xl short-desktop:mt-3">
+      <div className="mx-auto mt-4 w-full max-w-6xl lg:mt-8 short-desktop:mt-3">
         <ConsentCheckbox checked={flow.consent} onChange={flow.setConsent} />
       </div>
     </KioskLayout>
