@@ -39,9 +39,10 @@ export function ServiceSelection() {
   // Warn before a refresh/close would discard the in-progress flow.
   useConfirmUnload(Boolean(flow.phone))
 
-  // Check-in happens on the success screen; rewards are offered there, against
-  // the post-check-in balance.
-  const goNext = () => navigate('/kiosk/success')
+  // Next is the payment step (cash / card amount). The check-in itself happens
+  // on the success screen after it; rewards are offered there, against the
+  // post-check-in balance.
+  const goNext = () => navigate('/kiosk/payment')
 
   return (
     <KioskLayout>

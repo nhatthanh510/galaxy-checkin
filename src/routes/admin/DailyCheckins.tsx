@@ -10,6 +10,10 @@ import { Pagination } from '../../components/Pagination'
 import { usePagination } from '../../components/usePagination'
 import { DateChip } from './customersListParts'
 import { CopyablePhone } from '../../components/CopyablePhone'
+import { formatMoneyCents } from '../../lib/money'
+import { METHOD_ICON_COLOR } from '../../lib/payment'
+import { PaymentMethodIcon } from '../../components/PaymentMethodIcon'
+import { VisitPaymentsDialog } from './paymentParts'
 
 // Sentinel branch-filter values (the Select needs string values).
 const ALL = '__all__'
@@ -44,6 +48,9 @@ export function DailyCheckins() {
   const [customTo, setCustomTo] = useState<Date>(() => dayOffset(0))
   const [branchFilter, setBranchFilter] = useState<string>(ALL)
   const [search, setSearch] = useState('')
+  // The visit whose payments dialog is open. Held by id and looked up in `rows`
+  // so the dialog shows fresh data after each add / edit / delete refetch.
+  const [paymentsFor, setPaymentsFor] = useState<string | null>(null)
 
   // Resolve the mode to the [from, to] the hook wants. null/null = All.
   const { from, to } = useMemo<{ from: Date | null; to: Date | null }>(() => {
@@ -56,6 +63,7 @@ export function DailyCheckins() {
 
   const { data: rows, isLoading, error } = useCheckinsReport(from, to)
   const { data: branches } = useBranches(true)
+  const paymentsRow = paymentsFor ? (rows ?? []).find((r) => r.id === paymentsFor) : undefined
 
   // Rows after branch + search filters.
   const visible = useMemo(() => {
@@ -322,6 +330,7 @@ export function DailyCheckins() {
                   <th className="w-20 px-3 py-3 font-medium sm:w-24 sm:px-4">Time</th>
                   <th className="px-2 py-3 font-medium sm:px-4">Customer</th>
                   <th className="px-2 py-3 text-right font-medium sm:px-4 sm:text-left">Branch</th>
+                  <th className="px-2 py-3 text-right font-medium sm:px-4">Paid</th>
                 </tr>
               </thead>
               <tbody>
@@ -337,12 +346,13 @@ export function DailyCheckins() {
                       row={r}
                       showDay={showDay}
                       dayCount={pageDayCounts.get(dayKey(r.createdAt)) ?? 0}
+                      onPayments={() => setPaymentsFor(r.id)}
                     />
                   )
                 })}
                 {pageItems.length === 0 && (
                   <tr>
-                    <td colSpan={3} className="px-4 py-16 text-center text-slate-400">
+                    <td colSpan={4} className="px-4 py-16 text-center text-slate-400">
                       {search.trim() || branchFilter !== ALL
                         ? 'No check-ins match your filters in this range.'
                         : 'No check-ins in this range.'}
@@ -361,6 +371,24 @@ export function DailyCheckins() {
           </div>
         </>
       )}
+
+      {paymentsRow && (
+        <VisitPaymentsDialog
+          subtitle={`${paymentsRow.customerName} · ${new Date(paymentsRow.createdAt).toLocaleString(
+            undefined,
+            { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false },
+          )}${paymentsRow.branchName ? ` · ${paymentsRow.branchName}` : ''}`}
+          payments={paymentsRow.payments}
+          target={{
+            checkinId: paymentsRow.id,
+            customerId: paymentsRow.customerId,
+            branchId: paymentsRow.branchId,
+            // Count it on the day of the visit, not the day it was typed in.
+            paidAt: paymentsRow.createdAt,
+          }}
+          onClose={() => setPaymentsFor(null)}
+        />
+      )}
     </div>
   )
 }
@@ -372,17 +400,19 @@ function ActivityRows({
   row: r,
   showDay,
   dayCount,
+  onPayments,
 }: {
   row: CheckinReportRow
   showDay: boolean
   dayCount: number
+  onPayments: () => void
 }) {
   const initial = r.customerName.charAt(0).toUpperCase() || '?'
   return (
     <>
       {showDay && (
         <tr>
-          <td colSpan={3} className="sticky top-11 z-[9] p-0">
+          <td colSpan={4} className="sticky top-11 z-[9] p-0">
             <div className="flex items-center gap-2 border-y border-brand-100 bg-brand-50 px-4 py-2">
               <span className="text-sm font-bold text-brand-800">
                 {dayLabel(new Date(r.createdAt))}
@@ -445,6 +475,34 @@ function ActivityRows({
           ) : (
             <span className="text-slate-400">—</span>
           )}
+        </td>
+        {/* What was paid for this visit; the whole cell opens the payments dialog
+            (add when nothing was recorded at the kiosk, or fix a wrong amount). */}
+        <td className="whitespace-nowrap px-2 py-3 text-right align-middle sm:px-4">
+          <button
+            type="button"
+            onClick={onPayments}
+            title={r.payments.length ? 'Edit payments' : 'Add a payment'}
+            className="rounded-lg px-2 py-1 text-right hover:bg-brand-50"
+          >
+            {r.payments.length === 0 ? (
+              <span className="text-sm font-medium text-brand-600">+ Add</span>
+            ) : (
+              r.payments.map((p) => (
+                <span
+                  key={p.id}
+                  className="flex items-center justify-end gap-1.5 text-sm tabular-nums text-slate-700"
+                >
+                  <PaymentMethodIcon
+                    method={p.method}
+                    labelled
+                    className={`h-4 w-4 ${METHOD_ICON_COLOR[p.method]}`}
+                  />
+                  <span className="font-semibold">{formatMoneyCents(p.amountCents)}</span>
+                </span>
+              ))
+            )}
+          </button>
         </td>
       </tr>
     </>

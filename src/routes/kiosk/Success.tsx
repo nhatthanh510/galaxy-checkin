@@ -4,6 +4,7 @@ import { NextButton } from '../../components/NextButton'
 import {
   useCreateCheckin,
   useDeviceBranch,
+  useRecordCheckinPayments,
   AlreadyCheckedInTodayError,
 } from '../../lib/queries'
 import { useEligiblePromotions } from '../../lib/useEligiblePromotions'
@@ -38,6 +39,20 @@ export function Success() {
     setCustomer,
   )
   const submitted = useRef(false)
+  // Saving the cash / card amounts typed on the payment step, once the check-in
+  // exists. A failure here never undoes the check-in — it shows a notice with a
+  // retry, and an admin can still add the payment later.
+  const recordPayments = useRecordCheckinPayments()
+  const checkinId = useRef<string | null>(null)
+  const [paymentFailed, setPaymentFailed] = useState(false)
+
+  const savePayments = () => {
+    if (!checkinId.current || flow.payments.length === 0) return
+    setPaymentFailed(false)
+    recordPayments
+      .mutateAsync({ checkinId: checkinId.current, payments: flow.payments })
+      .catch(() => setPaymentFailed(true))
+  }
 
   const name = customer?.name ?? flow.customer?.name ?? flow.name ?? null
 
@@ -81,6 +96,8 @@ export function Success() {
           : result.customer
         setCustomer(merged)
         setStatus('success')
+        checkinId.current = result.checkin.id
+        savePayments()
       })
       .catch((err) => {
         if (err instanceof AlreadyCheckedInTodayError) {
@@ -165,6 +182,20 @@ export function Success() {
             error={redeemError}
             onAct={(promo) => void onAct(promo)}
           />
+
+          {paymentFailed && (
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3 rounded-2xl bg-amber-500/15 px-5 py-3 text-lg text-amber-200">
+              <span>⚠ Your payment amount wasn't saved — please tell our staff.</span>
+              <button
+                type="button"
+                onClick={savePayments}
+                disabled={recordPayments.isPending}
+                className="rounded-xl bg-amber-400/20 px-4 py-2 font-semibold text-amber-100 hover:bg-amber-400/30 disabled:opacity-50"
+              >
+                {recordPayments.isPending ? 'Saving…' : 'Try again'}
+              </button>
+            </div>
+          )}
 
           <div className="mt-8 flex flex-col items-center gap-3">
             <NextButton

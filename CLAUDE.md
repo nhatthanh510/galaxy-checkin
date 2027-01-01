@@ -83,6 +83,18 @@ Each step is its own route/screen. Dark theme, large touch targets, big NEXT but
 4. **Technician selection** — "Please choose your preferred staff, but if you walk in
    you might have to wait…". Grid of technician avatars (initial in a purple circle +
    name). Buttons: **SKIP** or **NEXT** (tech is optional).
+4b. **Payment** (`/kiosk/payment`, after services, **required — no skip**) — "How much did
+   you pay today?" Two columns like the phone screen: the **left** has the amount (shown
+   very large; max `$999.99`), one line of guidance ("Type the amount" → "How did you
+   pay?") and two **Cash** / **Card** tiles (compact icon-beside-word style; Cash is a
+   green tile, Card a brown one, each with its drawn icon, `PaymentMethodIcon`); the
+   **right** is the keypad (cash-register style: `4550` → `$45.50`). The tiles are flat
+   grey until an amount is typed, then take their colour (no animation, no numbered
+   steps). Tapping a tile records the amount and goes to the success screen. An outlined
+   "Split between cash and card" button opens split mode (up to 4 parts as chips under the
+   tiles, and a pinned bottom bar with the split's own total, a red-outlined "Cancel
+   split" and NEXT). Entries stay in the flow state and are saved right after the check-in
+   is created (`record_checkin_payments` RPC). No totals are shown on the kiosk.
 5. **Success** — green check, "You have checked in successfully!", and the customer's
    points. The check-in is created here (status `waiting`, +1 point), then any reward
    the customer is now eligible for (points redeem / birthday / standing promo) is shown
@@ -95,7 +107,7 @@ their number again goes to `/kiosk/welcome-back` — points, tier, and any rewar
 still take (hidden if they already took one today: one reward per visit, via the
 `customer_today_status` RPC, migration `0018`). No second check-in.
 
-**Idle timeout**: one kiosk-wide timer (`KioskIdleGuard`) — after 30 s untouched on any
+**Idle timeout**: one kiosk-wide timer (`KioskIdleGuard`) — after 2 min untouched on any
 step, a "Still there?" prompt counts down 15 s, then the flow resets to the phone screen.
 Any tap/key restarts the wait; the empty phone screen has no timer. Screens must not add
 their own auto-return countdowns.
@@ -236,7 +248,7 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
     percent their current standing warrants — the kiosk reward card, the admin customer detail
     (a "🎂 N% off birthday" chip), and the birthday SMS all show the same percent.
   - **Report** (`/admin/report`, last item of the main admin menu): check-ins vs the previous
-    period, new vs returning customers, busiest days and times, top services (by times
+    period, new vs returning customers, takings (cash / card, from the `payment` table), busiest days and times, top services (by times
     picked — no prices or payment data), and rewards redeemed ($ for fixed rewards only).
     `useReport` (`src/lib/queries/useReport.ts`) read through admin RLS and aggregate in the browser
     (local time) — no migration. The shop records a visit at **checkout**, so the hour
@@ -246,6 +258,20 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
     While a period is still running, the comparison stops at the same point ("this time yesterday"). Redeems carry no check-in/branch, so with a branch
     filter a redeem counts where that customer checked in the same day; the reward
     labels rely on the `Redeemed: ` / `Reward: ` / `Birthday discount claimed` reasons.
+  - **Payments / takings** (migration `0020`): the `payment` table holds one row per cash or
+    card entry (`amount_cents`, `method`, `paid_at`, optional `checkin_id`/`customer_id`/
+    `branch_id`/`note`). It is **admin-only** (single `admin manages payment` policy — staff
+    can't read takings); the kiosk writes through the `SECURITY DEFINER`
+    `record_checkin_payments(checkin_id, payments jsonb)` RPC, which copies customer + branch
+    from the check-in, only accepts a check-in from the last hour, and is a no-op if the visit
+    already has payments (safe retry). Admin: there is **no separate takings page** — the
+    **Report** has a **Takings** section (`ReportTakings.tsx`: Cash / Card / Total for the
+    report's period + branch, one line per day on a multi-day period, and a link to view / add
+    payments with **no check-in**), and the **Check-ins** page has a **Paid** column that opens
+    a visit's payments to add or fix them (a payment added there takes the visit's time, so it
+    counts on the visit's day). Hooks in `src/lib/queries/usePayments.ts`, the shared dialog in
+    `src/routes/admin/paymentParts.tsx`, money in cents (`formatMoneyCents`). The same-day
+    welcome-back path has no payment step.
   - **Not yet built**: staff live queue / status transitions, and awarding points on
     `completed` (points are currently granted at check-in, not completion).
 - The directory layout above still holds, now with `src/routes/admin/` and `src/lib/auth/`.

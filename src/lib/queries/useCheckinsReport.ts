@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import type { CheckinStatus, CustomerTier } from '../../types'
+import type { CheckinStatus, CustomerTier, PaymentMethod } from '../../types'
 import { getSupabase } from '../supabase'
 import { localDayRangeISO } from '../day'
 import { customerTier } from '../tier'
@@ -27,6 +27,8 @@ export interface CheckinReportRow {
   customerTier: CustomerTier
   branchId: string | null
   branchName: string | null
+  // Cash / card amounts recorded for this visit (empty = none recorded).
+  payments: { id: string; method: PaymentMethod; amountCents: number; note: string }[]
 }
 
 // Shape Supabase returns for the joined select. Embedded relations come back as
@@ -38,6 +40,7 @@ interface RawRow {
   customer_id: string | null
   customer: { name: string; phone: string; lifetime_points: number; tier: CustomerTier | null } | null
   branch: { id: string; name: string } | null
+  payment: { id: string; method: PaymentMethod; amount_cents: number; note: string | null }[] | null
 }
 
 const PAGE_SIZE = 1000
@@ -59,7 +62,7 @@ export function useCheckinsReport(from: Date | null, to: Date | null) {
         let q = getSupabase()
           .from('checkin')
           .select(
-            'id, created_at, status, customer_id, customer:customer_id(name, phone, lifetime_points, tier), branch:branch_id(id, name)',
+            'id, created_at, status, customer_id, customer:customer_id(name, phone, lifetime_points, tier), branch:branch_id(id, name), payment(id, method, amount_cents, note)',
           )
         // Range mode: bound by [start, end). All mode: no date filter.
         if (range) q = q.gte('created_at', range.start).lt('created_at', range.end)
@@ -80,6 +83,12 @@ export function useCheckinsReport(from: Date | null, to: Date | null) {
             customerTier: r.customer?.tier ?? customerTier(r.customer?.lifetime_points ?? 0),
             branchId: r.branch?.id ?? null,
             branchName: r.branch?.name ?? null,
+            payments: (r.payment ?? []).map((p) => ({
+              id: p.id,
+              method: p.method,
+              amountCents: p.amount_cents,
+              note: p.note ?? '',
+            })),
           })
         }
         if (page.length < PAGE_SIZE) break

@@ -59,6 +59,28 @@ export interface Checkin {
   createdAt: string // ISO timestamp
 }
 
+// A cash or card payment (takings). One row per entry — a split payment is two.
+export type PaymentMethod = 'cash' | 'card'
+
+// A payment typed on the kiosk, before it is saved with the check-in.
+export interface PaymentEntry {
+  method: PaymentMethod
+  amountCents: number
+}
+
+export interface Payment {
+  id: string
+  checkinId: string | null // null = entered by an admin with no check-in
+  customerId: string | null
+  customerName: string | null
+  branchId: string | null
+  branchName: string | null
+  method: PaymentMethod
+  amountCents: number
+  paidAt: string // ISO timestamp
+  note: string
+}
+
 // SMS marketing --------------------------------------------------------------
 
 export type NotificationKind = 'checkin' | 'marketing' | 'birthday'
@@ -202,6 +224,8 @@ export interface CheckinHistoryItem {
   createdAt: string
   serviceNames: string[]
   branchName: string | null // where the visit happened (null = unassigned)
+  // Cash / card amounts recorded for the visit (empty = none recorded).
+  payments: { id: string; method: PaymentMethod; amountCents: number }[]
 }
 
 export interface CreateCheckinResult {
@@ -282,6 +306,19 @@ export interface CheckinRow {
   status: CheckinStatus
   created_at: string
   branch_id?: string | null
+}
+
+export interface PaymentRow {
+  id: string
+  checkin_id: string | null
+  customer_id: string | null
+  branch_id: string | null
+  method: PaymentMethod
+  amount_cents: number
+  paid_at: string
+  note: string | null
+  customer?: { name: string } | null
+  branch?: { name: string } | null
 }
 
 export interface BranchRow {

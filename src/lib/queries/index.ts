@@ -105,3 +105,13 @@ export type {
   ServiceStat,
   RewardStat,
 } from './useReport'
+
+// Payments / takings (kiosk records with the check-in; admin reads + fixes).
+export {
+  usePaymentsInRange,
+  useSavePayment,
+  useDeletePayment,
+  useRecordCheckinPayments,
+  paymentsKey,
+} from './usePayments'
+export type { SavePaymentInput } from './usePayments'
