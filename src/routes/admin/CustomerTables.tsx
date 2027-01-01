@@ -1,6 +1,9 @@
 import type { CheckinHistoryItem, LoyaltyTransaction } from '../../types'
 import { Pagination } from '../../components/Pagination'
 import { usePagination } from '../../components/usePagination'
+import { formatMoneyCents } from '../../lib/money'
+import { METHOD_ICON_COLOR } from '../../lib/payment'
+import { PaymentMethodIcon } from '../../components/PaymentMethodIcon'
 
 // Paginated visit-history table.
 export function VisitHistory({ checkins }: { checkins: CheckinHistoryItem[] }) {
@@ -21,6 +24,7 @@ export function VisitHistory({ checkins }: { checkins: CheckinHistoryItem[] }) {
                 <th className="px-4 py-2 font-medium">Date</th>
                 <th className="px-4 py-2 font-medium">Branch</th>
                 <th className="px-4 py-2 font-medium">Services</th>
+                <th className="px-4 py-2 text-right font-medium">Paid</th>
                 <th className="px-4 py-2 font-medium">Status</th>
               </tr>
             </thead>
@@ -116,6 +120,23 @@ function VisitRow({ visit }: { visit: CheckinHistoryItem }) {
       </td>
       <td className="px-4 py-2 text-slate-600">
         {visit.serviceNames.length > 0 ? visit.serviceNames.join(', ') : '—'}
+      </td>
+      {/* What was paid for the visit (read-only here; fix it on the Check-ins page). */}
+      <td className="whitespace-nowrap px-4 py-2 text-right text-slate-600">
+        {visit.payments.length === 0 ? (
+          <span className="text-slate-300">—</span>
+        ) : (
+          visit.payments.map((p) => (
+            <span key={p.id} className="flex items-center justify-end gap-1.5 tabular-nums">
+              <PaymentMethodIcon
+                method={p.method}
+                labelled
+                className={`h-4 w-4 ${METHOD_ICON_COLOR[p.method]}`}
+              />
+              <span className="font-semibold text-slate-800">{formatMoneyCents(p.amountCents)}</span>
+            </span>
+          ))
+        )}
       </td>
       <td className="px-4 py-2">
         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs text-slate-600">

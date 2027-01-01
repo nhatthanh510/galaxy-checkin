@@ -7,6 +7,7 @@ import { KioskFlowProvider } from './routes/kiosk/FlowContext'
 import { PhoneEntry } from './routes/kiosk/PhoneEntry'
 import { NameEntry } from './routes/kiosk/NameEntry'
 import { ServiceSelection } from './routes/kiosk/ServiceSelection'
+import { PaymentEntry } from './routes/kiosk/PaymentEntry'
 import { Success } from './routes/kiosk/Success'
 import { WelcomeBack } from './routes/kiosk/WelcomeBack'
 import { KioskIdleGuard } from './routes/kiosk/KioskIdleGuard'
@@ -76,6 +77,7 @@ export default function App() {
               />
               <Route path="/kiosk/name" element={<NameEntry />} />
               <Route path="/kiosk/services" element={<ServiceSelection />} />
+              <Route path="/kiosk/payment" element={<PaymentEntry />} />
               <Route path="/kiosk/success" element={<Success />} />
               <Route path="/kiosk/welcome-back" element={<WelcomeBack />} />
             </Route>

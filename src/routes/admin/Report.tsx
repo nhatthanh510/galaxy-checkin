@@ -23,6 +23,7 @@ import {
   ShareRow,
 } from './reportParts'
 import { formatMoney } from '../../lib/money'
+import { ReportTakings } from './ReportTakings'
 
 type Preset = 'today' | 'yesterday' | 7 | 30
 const PRESETS: { value: Preset; label: string }[] = [
@@ -86,8 +87,8 @@ function presetRange(p: Preset): ReportRange {
 }
 
 // Admin Report: how the salon is doing over a period — check-ins (vs the
-// previous period), average per day, new customers, busiest times, top
-// services, and rewards given.
+// previous period), average per day, new customers, takings (cash / card),
+// busiest times, top services, and rewards given.
 export function Report() {
   // The filters live in the page address (?period=30&branch=…&time=checkout),
   // so a refresh or a shared link keeps them. Defaults are left out of it.
@@ -283,6 +284,9 @@ export function Report() {
           sub={r && r.rewardDollars > 0 ? `${formatMoney(r.rewardDollars)} in $-off rewards` : undefined}
         />
       </div>
+
+      {/* Money taken (cash / card) in the period, entered at check-in. */}
+      <ReportTakings range={range} branch={branch} onSelectDay={openDay} />
 
       {/* One day → by hour; longer → by day. */}
       <ReportCard

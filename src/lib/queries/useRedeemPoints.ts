@@ -32,7 +32,7 @@ export function useRedeemPoints() {
     mutationFn: async ({ customerId, programId }) => {
       const { data, error } = await getSupabase().rpc('redeem_points', {
         p_customer_id: customerId,
-        p_program_id: programId ?? null,
+        p_program_id: programId ?? undefined, // defaults to null in SQL
       })
       if (error) throw error
       const rows = (data ?? []) as RedeemRpcRow[]

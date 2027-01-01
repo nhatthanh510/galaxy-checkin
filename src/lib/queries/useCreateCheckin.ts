@@ -30,15 +30,16 @@ export function useCreateCheckin() {
         p_phone: input.phone,
         p_name: input.name,
         p_service_ids: input.serviceIds,
-        p_technician_id: null, // preferred-staff feature removed
-        p_birthday: input.birthday,
+        // p_technician_id is left out (defaults to null): preferred staff was removed.
+        // Optional arguments default to null in SQL, so "none" is sent as undefined.
+        p_birthday: input.birthday ?? undefined,
         p_consent: input.consent,
         // Skip the +1 when a points reward was redeemed this visit.
         p_award_point: input.awardPoint ?? true,
         // Local day boundary (tablet timezone) for the once-per-day guard.
         p_day_start: startOfLocalDayISO(),
-        // This tablet's assigned branch, or null when unassigned (branchless).
-        p_branch_id: input.branchId ?? null,
+        // This tablet's assigned branch, or none when unassigned (branchless).
+        p_branch_id: input.branchId ?? undefined,
       })
       if (error) {
         // The RPC raises this when the customer already checked in today.

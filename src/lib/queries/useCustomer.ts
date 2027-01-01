@@ -7,6 +7,7 @@ import type {
   CustomerTier,
   LoyaltyTransaction,
   LoyaltyTransactionRow,
+  PaymentMethod,
 } from '../../types'
 import { getSupabase } from '../supabase'
 import { mapCustomer, mapLoyaltyTransaction } from './mappers'
@@ -26,6 +27,7 @@ interface CheckinJoinRow {
   created_at: string
   checkin_service: { service: { name: string } | null }[]
   branch: { name: string } | null
+  payment: { id: string; method: PaymentMethod; amount_cents: number }[] | null
 }
 
 // Admin: fetch a customer with their visit history (services resolved) and
@@ -35,6 +37,7 @@ export function useCustomer(id: string | undefined) {
     queryKey: ['customer', id],
     enabled: Boolean(id),
     queryFn: async () => {
+      if (!id) throw new Error('Missing customer id')
       const supabase = getSupabase()
       const [{ data: cust, error: e1 }, { data: chk, error: e2 }, { data: tx, error: e3 }] =
         await Promise.all([
@@ -43,7 +46,7 @@ export function useCustomer(id: string | undefined) {
           supabase
             .from('checkin')
             .select(
-              'id, status, created_at, checkin_service(service:service_id(name)), branch:branch_id(name)',
+              'id, status, created_at, checkin_service(service:service_id(name)), branch:branch_id(name), payment(id, method, amount_cents)',
             )
             .eq('customer_id', id)
             .order('created_at', { ascending: false }),
@@ -65,6 +68,11 @@ export function useCustomer(id: string | undefined) {
           .map((cs) => cs.service?.name)
           .filter((n): n is string => Boolean(n)),
         branchName: r.branch?.name ?? null,
+        payments: (r.payment ?? []).map((p) => ({
+          id: p.id,
+          method: p.method,
+          amountCents: p.amount_cents,
+        })),
       }))
 
       return {
@@ -96,9 +104,10 @@ export function useUpdateCustomer() {
         p_customer_id: input.id,
         p_name: input.name,
         p_points_balance: input.pointsBalance,
-        p_birthday: input.birthday,
-        p_lifetime_points: input.lifetimePoints,
-        p_notes: input.notes,
+        // Optional arguments default to null in SQL, so "none" is sent as undefined.
+        p_birthday: input.birthday ?? undefined,
+        p_lifetime_points: input.lifetimePoints ?? undefined,
+        p_notes: input.notes ?? undefined,
       })
       if (error) throw error
       return mapCustomer(data as CustomerRow)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { Customer } from '../../types'
+import type { Customer, PaymentEntry } from '../../types'
 import { FlowContext, type FlowContextValue, type FlowState } from './kioskFlowContext'
 
 const emptyState: FlowState = {
@@ -9,6 +9,7 @@ const emptyState: FlowState = {
   consent: true, // marketing consent opt-in checked by default
   customer: null,
   selectedServiceIds: [],
+  payments: [],
 }
 
 export function KioskFlowProvider({ children }: { children: ReactNode }) {
@@ -42,6 +43,19 @@ export function KioskFlowProvider({ children }: { children: ReactNode }) {
       })),
     [],
   )
+  const setPayments = useCallback(
+    (payments: PaymentEntry[]) => setState((s) => ({ ...s, payments })),
+    [],
+  )
+  const addPayment = useCallback(
+    (payment: PaymentEntry) => setState((s) => ({ ...s, payments: [...s.payments, payment] })),
+    [],
+  )
+  const removePayment = useCallback(
+    (index: number) =>
+      setState((s) => ({ ...s, payments: s.payments.filter((_, i) => i !== index) })),
+    [],
+  )
   const reset = useCallback(() => setState(emptyState), [])
 
   // Lock the document while any kiosk screen is up (no page scroll / bounce /
@@ -60,9 +74,24 @@ export function KioskFlowProvider({ children }: { children: ReactNode }) {
       setConsent,
       setCustomer,
       toggleService,
+      setPayments,
+      addPayment,
+      removePayment,
       reset,
     }),
-    [state, setPhone, setName, setBirthday, setConsent, setCustomer, toggleService, reset],
+    [
+      state,
+      setPhone,
+      setName,
+      setBirthday,
+      setConsent,
+      setCustomer,
+      toggleService,
+      setPayments,
+      addPayment,
+      removePayment,
+      reset,
+    ],
   )
 
   return <FlowContext.Provider value={value}>{children}</FlowContext.Provider>

@@ -31,6 +31,7 @@ src/
   types/           # Shared TypeScript types (mirror the DB schema)
 supabase/
   migrations/      # SQL schema migrations (source of truth for the DB)
+  schemas/         # Readable copy of the current schema, one file per object
   functions/       # Edge Functions (e.g. send-sms)
 ```
 
@@ -83,6 +84,18 @@ Each step is its own route/screen. Dark theme, large touch targets, big NEXT but
 4. **Technician selection** — "Please choose your preferred staff, but if you walk in
    you might have to wait…". Grid of technician avatars (initial in a purple circle +
    name). Buttons: **SKIP** or **NEXT** (tech is optional).
+4b. **Payment** (`/kiosk/payment`, after services, **required — no skip**) — "How much did
+   you pay today?" Two columns like the phone screen: the **left** has the amount (shown
+   very large; max `$999.99`), one line of guidance ("Type the amount" → "How did you
+   pay?") and two **Cash** / **Card** tiles (compact icon-beside-word style; Cash is a
+   green tile, Card a brown one, each with its drawn icon, `PaymentMethodIcon`); the
+   **right** is the keypad (cash-register style: `4550` → `$45.50`). The tiles are flat
+   grey until an amount is typed, then take their colour (no animation, no numbered
+   steps). Tapping a tile records the amount and goes to the success screen. An outlined
+   "Split between cash and card" button opens split mode (up to 4 parts as chips under the
+   tiles, and a pinned bottom bar with the split's own total, a red-outlined "Cancel
+   split" and NEXT). Entries stay in the flow state and are saved right after the check-in
+   is created (`record_checkin_payments` RPC). No totals are shown on the kiosk.
 5. **Success** — green check, "You have checked in successfully!", and the customer's
    points. The check-in is created here (status `waiting`, +1 point), then any reward
    the customer is now eligible for (points redeem / birthday / standing promo) is shown
@@ -95,7 +108,7 @@ their number again goes to `/kiosk/welcome-back` — points, tier, and any rewar
 still take (hidden if they already took one today: one reward per visit, via the
 `customer_today_status` RPC, migration `0018`). No second check-in.
 
-**Idle timeout**: one kiosk-wide timer (`KioskIdleGuard`) — after 30 s untouched on any
+**Idle timeout**: one kiosk-wide timer (`KioskIdleGuard`) — after 2 min untouched on any
 step, a "Still there?" prompt counts down 15 s, then the flow resets to the phone screen.
 Any tap/key restarts the wait; the empty phone screen has no timer. Screens must not add
 their own auto-return countdowns.
@@ -117,6 +130,31 @@ new), and fire the confirmation SMS. Redeeming a reward keeps the visit's +1 poi
 - **TypeScript strict**; no `any`. Derive types from the DB schema where possible.
 - **Supabase is the source of truth**: all schema changes go through a migration in
   `supabase/migrations/`. Do not edit tables only in the dashboard.
+- **`supabase/schemas/` is the readable copy of the schema** (one file per table, function
+  and type, in the Supabase CLI's declarative layout; `declarative_schema_path` in
+  `supabase/config.jsonc`). Read it to see an object's current definition instead of tracing
+  it through the migrations. It is never applied: `db start`, `db reset` and the hosted
+  `db push` only run `supabase/migrations/`. To change the schema, edit the files there and
+  run `yarn db:migration <name>`, which writes a migration with just the difference; review
+  it (add `if not exists` / `drop … if exists` guards where a half-applied push would
+  otherwise break a re-run), apply it, then `yarn db:types`. Data changes are written by hand.
+  CI fails a PR where the folder and the migrations differ. Don't rewrite the folder with
+  `db schema declarative generate --overwrite` without re-checking
+  `public/tables/app_settings.sql`: its two range constraints are written with `BETWEEN`, as
+  the migrations do, because the generator's own spelling of them reads back as a change.
+- **Generated database types**: `src/types/database.types.ts` is generated from the local
+  database by `yarn db:types` (never hand-edit it) and types the Supabase client
+  (`getSupabase()` returns `SupabaseClient<Database>`), so table, column and RPC argument
+  names are checked at compile time. Re-run it after every migration and commit the result;
+  CI fails a PR where it is out of date. RPC arguments that default to null in SQL are typed
+  optional: pass `undefined` (not `null`) for "none". The hand-written row types in
+  `src/types/index.ts` are still what the mappers use.
+- **Hosted migrations go through CI** (`.github/workflows/ci.yml`): every PR runs typecheck,
+  lint, build and a from-scratch apply of all migrations; a push to `main` (or a manual run
+  on `main`) then runs `supabase db push --remote` against the hosted project (secrets
+  `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_ID`, `SUPABASE_DB_PASSWORD`; GitHub environment
+  `production`). Don't run `db push` by hand, and never edit a migration that has reached
+  `main` — add a new one.
 - **Row Level Security is required** on every table before it ships. Kiosk uses a
   limited anon/public path; staff routes require an authenticated session.
   - **Intentional exception — anon self-serve RPCs are unauthenticated.** The kiosk
@@ -147,6 +185,8 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
 - `yarn db:start` / `yarn db:stop` / `yarn db:status` — local Supabase in **Docker**
   (CLI is a devDependency; config in `supabase/config.jsonc`, ports 553xx)
 - `yarn db:reset` — wipe the local DB and re-apply migrations + seeds
+- `yarn db:migration <name>` — write a migration for what changed in `supabase/schemas/`
+- `yarn db:types` — regenerate `src/types/database.types.ts` from the local database
 - `yarn dev` uses the local stack via `.env.development.local`; `yarn dev:remote` uses
   the hosted project in `.env`. Seeded logins: `admin@galaxy.local` / `staff@galaxy.local`,
   password `galaxy-local` (`supabase/seed.local-users.sql`). See SETUP.md.
@@ -236,7 +276,7 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
     percent their current standing warrants — the kiosk reward card, the admin customer detail
     (a "🎂 N% off birthday" chip), and the birthday SMS all show the same percent.
   - **Report** (`/admin/report`, last item of the main admin menu): check-ins vs the previous
-    period, new vs returning customers, busiest days and times, top services (by times
+    period, new vs returning customers, takings (cash / card, from the `payment` table), busiest days and times, top services (by times
     picked — no prices or payment data), and rewards redeemed ($ for fixed rewards only).
     `useReport` (`src/lib/queries/useReport.ts`) read through admin RLS and aggregate in the browser
     (local time) — no migration. The shop records a visit at **checkout**, so the hour
@@ -246,6 +286,20 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
     While a period is still running, the comparison stops at the same point ("this time yesterday"). Redeems carry no check-in/branch, so with a branch
     filter a redeem counts where that customer checked in the same day; the reward
     labels rely on the `Redeemed: ` / `Reward: ` / `Birthday discount claimed` reasons.
+  - **Payments / takings** (migration `0020`): the `payment` table holds one row per cash or
+    card entry (`amount_cents`, `method`, `paid_at`, optional `checkin_id`/`customer_id`/
+    `branch_id`/`note`). It is **admin-only** (single `admin manages payment` policy — staff
+    can't read takings); the kiosk writes through the `SECURITY DEFINER`
+    `record_checkin_payments(checkin_id, payments jsonb)` RPC, which copies customer + branch
+    from the check-in, only accepts a check-in from the last hour, and is a no-op if the visit
+    already has payments (safe retry). Admin: there is **no separate takings page** — the
+    **Report** has a **Takings** section (`ReportTakings.tsx`: Cash / Card / Total for the
+    report's period + branch, one line per day on a multi-day period, and a link to view / add
+    payments with **no check-in**), and the **Check-ins** page has a **Paid** column that opens
+    a visit's payments to add or fix them (a payment added there takes the visit's time, so it
+    counts on the visit's day). Hooks in `src/lib/queries/usePayments.ts`, the shared dialog in
+    `src/routes/admin/paymentParts.tsx`, money in cents (`formatMoneyCents`). The same-day
+    welcome-back path has no payment step.
   - **Not yet built**: staff live queue / status transitions, and awarding points on
     `completed` (points are currently granted at check-in, not completion).
 - The directory layout above still holds, now with `src/routes/admin/` and `src/lib/auth/`.

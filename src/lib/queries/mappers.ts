@@ -8,6 +8,8 @@ import type {
   LoyaltyProgramRow,
   LoyaltyTransaction,
   LoyaltyTransactionRow,
+  Payment,
+  PaymentRow,
   Service,
   ServiceGroup,
   ServiceGroupRow,
@@ -93,5 +95,20 @@ export function mapLoyaltyTransaction(row: LoyaltyTransactionRow): LoyaltyTransa
     amount: row.amount,
     reason: row.reason,
     createdAt: row.created_at,
+  }
+}
+
+export function mapPayment(row: PaymentRow): Payment {
+  return {
+    id: row.id,
+    checkinId: row.checkin_id,
+    customerId: row.customer_id,
+    customerName: row.customer?.name ?? null,
+    branchId: row.branch_id,
+    branchName: row.branch?.name ?? null,
+    method: row.method,
+    amountCents: row.amount_cents,
+    paidAt: row.paid_at,
+    note: row.note ?? '',
   }
 }

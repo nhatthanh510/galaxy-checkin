@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useKioskFlow } from './useKioskFlow'
 
 // Seconds without a tap or key press before "Still there?" appears.
-const IDLE_SECONDS = 30
+const IDLE_SECONDS = 120
 // How long "Still there?" then counts down before the kiosk starts over, so the
 // reset comes IDLE_SECONDS + WARNING_SECONDS after the last touch.
 const WARNING_SECONDS = 15
