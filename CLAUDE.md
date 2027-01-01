@@ -129,6 +129,13 @@ new), and fire the confirmation SMS. Redeeming a reward keeps the visit's +1 poi
 - **TypeScript strict**; no `any`. Derive types from the DB schema where possible.
 - **Supabase is the source of truth**: all schema changes go through a migration in
   `supabase/migrations/`. Do not edit tables only in the dashboard.
+- **Generated database types**: `src/types/database.types.ts` is generated from the local
+  database by `yarn db:types` (never hand-edit it) and types the Supabase client
+  (`getSupabase()` returns `SupabaseClient<Database>`), so table, column and RPC argument
+  names are checked at compile time. Re-run it after every migration and commit the result;
+  CI fails a PR where it is out of date. RPC arguments that default to null in SQL are typed
+  optional: pass `undefined` (not `null`) for "none". The hand-written row types in
+  `src/types/index.ts` are still what the mappers use.
 - **Hosted migrations go through CI** (`.github/workflows/ci.yml`): every PR runs typecheck,
   lint, build and a from-scratch apply of all migrations; a push to `main` (or a manual run
   on `main`) then runs `supabase db push --remote` against the hosted project (secrets
@@ -165,6 +172,7 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
 - `yarn db:start` / `yarn db:stop` / `yarn db:status` — local Supabase in **Docker**
   (CLI is a devDependency; config in `supabase/config.jsonc`, ports 553xx)
 - `yarn db:reset` — wipe the local DB and re-apply migrations + seeds
+- `yarn db:types` — regenerate `src/types/database.types.ts` from the local database
 - `yarn dev` uses the local stack via `.env.development.local`; `yarn dev:remote` uses
   the hosted project in `.env`. Seeded logins: `admin@galaxy.local` / `staff@galaxy.local`,
   password `galaxy-local` (`supabase/seed.local-users.sql`). See SETUP.md.

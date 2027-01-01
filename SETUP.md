@@ -42,13 +42,14 @@ local Supabase project. Config lives in `supabase/config.jsonc`.
 - `yarn dev:remote` — run the dev server against the hosted project in `.env` instead.
 
 New migrations: add the file under `supabase/migrations/` and test it locally
-(`yarn supabase migration up` keeps your local data; `yarn db:reset` starts clean). You don't
+(`yarn supabase migration up` keeps your local data; `yarn db:reset` starts clean). Then run
+`yarn db:types` and commit the updated `src/types/database.types.ts` with the migration. You don't
 apply it to the hosted project yourself: **merging to `main` does it** — see below.
 
 ### CI and hosted migrations (`.github/workflows/ci.yml`)
 
 - Every pull request: typecheck, lint and build, plus a fresh Postgres with every migration
-  applied from scratch.
+  applied from scratch and a check that `src/types/database.types.ts` is up to date.
 - A push to `main` (or Actions → CI → **Run workflow** on `main`) then links the hosted project
   and runs `supabase db push --remote`: a dry run listing what will be applied, the push, then
   the migration list. The hosted database is never reset or seeded.

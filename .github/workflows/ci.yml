@@ -45,7 +45,7 @@ jobs:
       - run: yarn build
 
   database:
-    name: Migrations apply from scratch
+    name: Migrations, generated types
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -59,6 +59,15 @@ jobs:
       # seeds. Uses the CLI version pinned in yarn.lock, the same one as on developers' machines.
       - name: Start Postgres and apply all migrations
         run: yarn supabase db start
+      # The committed types must be what the migrations produce, so the app's queries are
+      # type-checked against the real schema.
+      - name: src/types/database.types.ts matches the migrations
+        run: |
+          yarn db:types
+          git diff --exit-code src/types/database.types.ts || {
+            echo "::error file=src/types/database.types.ts::Out of date. Run 'yarn db:types' and commit the result."
+            exit 1
+          }
 
   deploy-migrations:
     name: Apply migrations to the hosted database

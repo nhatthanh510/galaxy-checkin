@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import type { Database } from '../types/database.types'
 
 // Supabase client singleton. All data access goes through the query hooks in
 // src/lib/queries (which call getSupabase()) and the AuthProvider.
@@ -10,9 +11,9 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 const url = import.meta.env.VITE_SUPABASE_URL
 const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY
 
-let client: SupabaseClient | null = null
+let client: SupabaseClient<Database> | null = null
 
-export function getSupabase(): SupabaseClient {
+export function getSupabase(): SupabaseClient<Database> {
   if (!client) {
     if (!url || !anonKey) {
       throw new Error(
@@ -20,7 +21,7 @@ export function getSupabase(): SupabaseClient {
           '(see .env.example). The kiosk runs on mock data until the query hooks are switched over.',
       )
     }
-    client = createClient(url, anonKey, {
+    client = createClient<Database>(url, anonKey, {
       auth: {
         persistSession: true,
         autoRefreshToken: true,

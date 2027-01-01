@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { Payment, PaymentEntry, PaymentMethod, PaymentRow } from '../../types'
+import type { TablesUpdate } from '../../types/database.types'
 import { getSupabase } from '../supabase'
 import { localDayRangeISO } from '../day'
 import { mapPayment } from './mappers'
@@ -76,7 +77,7 @@ export function useSavePayment() {
     mutationFn: async (input) => {
       const note = input.note?.trim() || null
       if (input.id) {
-        const patch: Record<string, string | number | null> = {
+        const patch: TablesUpdate<'payment'> = {
           method: input.method,
           amount_cents: input.amountCents,
           note,

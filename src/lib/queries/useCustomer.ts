@@ -37,6 +37,7 @@ export function useCustomer(id: string | undefined) {
     queryKey: ['customer', id],
     enabled: Boolean(id),
     queryFn: async () => {
+      if (!id) throw new Error('Missing customer id')
       const supabase = getSupabase()
       const [{ data: cust, error: e1 }, { data: chk, error: e2 }, { data: tx, error: e3 }] =
         await Promise.all([
@@ -103,9 +104,10 @@ export function useUpdateCustomer() {
         p_customer_id: input.id,
         p_name: input.name,
         p_points_balance: input.pointsBalance,
-        p_birthday: input.birthday,
-        p_lifetime_points: input.lifetimePoints,
-        p_notes: input.notes,
+        // Optional arguments default to null in SQL, so "none" is sent as undefined.
+        p_birthday: input.birthday ?? undefined,
+        p_lifetime_points: input.lifetimePoints ?? undefined,
+        p_notes: input.notes ?? undefined,
       })
       if (error) throw error
       return mapCustomer(data as CustomerRow)
