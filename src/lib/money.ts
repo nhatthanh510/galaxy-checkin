@@ -28,13 +28,14 @@ export const formatMoneyCents = (cents: number) => moneyCents.format(cents / 100
 export const MAX_PAYMENT_CENTS = 99_999
 
 // Parse what an admin typed ("45", "45.5", "$1,045.50") into cents. Returns null
-// when it isn't a positive amount with at most two decimals, or is over the cap.
+// when it isn't a positive amount with at most two decimals. The cap is NOT
+// checked here: the caller compares with MAX_PAYMENT_CENTS, so it can say so.
 export function parseAmountToCents(input: string): number | null {
   const cleaned = input.replace(/[$,\s]/g, '')
   if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null
   const [dollars, decimals = ''] = cleaned.split('.')
   const cents = Number(dollars) * 100 + Number(decimals.padEnd(2, '0'))
-  if (!Number.isSafeInteger(cents) || cents <= 0 || cents > MAX_PAYMENT_CENTS) return null
+  if (!Number.isSafeInteger(cents) || cents <= 0) return null
   return cents
 }
 

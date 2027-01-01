@@ -20,9 +20,10 @@ const sumOf = (list: Payment[]): Totals => {
 // The Report's "Takings" section: cash, card and total taken in the period
 // (following the report's period + branch filters), and one line per day when
 // the period is longer than a day. Amounts come from the kiosk payment step; a
-// visit's amounts are corrected on the Check-ins page. Payments with NO
-// check-in (a customer who never checked in) are added and managed from the
-// link at the bottom, since no visit row exists to hang them on.
+// visit's amounts are added and corrected on the Check-ins page. Payments with NO
+// check-in (their customer was deleted, which deletes the visits but keeps the
+// money) have no visit row there, so a link at the bottom lists them to fix or
+// delete; it only shows when there are some.
 export function ReportTakings({
   range,
   branch,
@@ -66,7 +67,6 @@ export function ReportTakings({
   }, [payments])
 
   const multiDay = toDateInputValue(range.start) !== toDateInputValue(lastDay)
-  const today = new Date()
 
   return (
     <ReportCard
@@ -129,32 +129,28 @@ export function ReportTakings({
             </div>
           )}
 
-          <p className="mt-3 text-xs text-slate-500">
-            {noCheckin.length > 0
-              ? `Includes ${noCheckin.length} payment${noCheckin.length === 1 ? '' : 's'} with no check-in. `
-              : 'Customer paid without checking in? '}
-            <button
-              type="button"
-              onClick={() => setManaging(true)}
-              className="font-medium text-brand-600 hover:text-brand-800"
-            >
-              {noCheckin.length > 0 ? 'View or add' : 'Add a payment'}
-            </button>
-          </p>
+          {noCheckin.length > 0 && (
+            <p className="mt-3 text-xs text-slate-500">
+              {`Includes ${noCheckin.length} payment${noCheckin.length === 1 ? '' : 's'} with no check-in. `}
+              <button
+                type="button"
+                onClick={() => setManaging(true)}
+                className="font-medium text-brand-600 hover:text-brand-800"
+              >
+                View
+              </button>
+            </p>
+          )}
         </>
       )}
 
       {managing && (
         <VisitPaymentsDialog
           title="Payments with no check-in"
-          subtitle="For a customer who paid but never checked in. Shows the ones in this report's period."
+          subtitle="For example, from a customer who was later deleted. Shows the ones in this report's period."
           emptyText="None in this period."
           payments={noCheckin}
           withDateBranch
-          // Default a new one to the last day being looked at (never the future),
-          // at the branch being looked at.
-          defaultDay={lastDay > today ? today : lastDay}
-          target={{ branchId: branch && branch !== UNASSIGNED_BRANCH ? branch : null }}
           onClose={() => setManaging(false)}
         />
       )}

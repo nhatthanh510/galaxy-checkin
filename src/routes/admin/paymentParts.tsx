@@ -2,7 +2,12 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { PaymentMethod } from '../../types'
 import { useBranches, useDeletePayment, useSavePayment } from '../../lib/queries'
-import { centsToInputValue, formatMoneyCents, parseAmountToCents } from '../../lib/money'
+import {
+  centsToInputValue,
+  formatMoneyCents,
+  MAX_PAYMENT_CENTS,
+  parseAmountToCents,
+} from '../../lib/money'
 import { localDateFromInput, toDateInputValue } from '../../lib/day'
 import { METHOD_ICON_COLOR, METHOD_LABEL } from '../../lib/payment'
 import { Button } from '../../components/ui/Button'
@@ -50,7 +55,7 @@ export interface NewPaymentTarget {
 
 const NO_BRANCH = '__none__'
 
-// When a payment with no check-in was taken: "now" for today, else midday of
+// The new time of a payment moved to another day: "now" for today, else midday of
 // the chosen local day (no time is asked for — only the day matters for totals).
 function paidAtForDay(day: Date): string {
   const now = new Date()
@@ -71,7 +76,6 @@ function PaymentForm({
   payment,
   target,
   withDateBranch = false,
-  defaultDay,
   submitLabel,
   onDone,
   onCancel,
@@ -79,7 +83,6 @@ function PaymentForm({
   payment?: EditablePayment
   target?: NewPaymentTarget
   withDateBranch?: boolean
-  defaultDay?: Date
   submitLabel: string
   onDone: () => void
   onCancel?: () => void
@@ -89,9 +92,7 @@ function PaymentForm({
   const [method, setMethod] = useState<PaymentMethod>(payment?.method ?? 'cash')
   const [amount, setAmount] = useState(payment ? centsToInputValue(payment.amountCents) : '')
   const [note, setNote] = useState(payment?.note ?? '')
-  const initialDay = toDateInputValue(
-    payment?.paidAt ? new Date(payment.paidAt) : (defaultDay ?? new Date()),
-  )
+  const initialDay = toDateInputValue(payment?.paidAt ? new Date(payment.paidAt) : new Date())
   const [day, setDay] = useState(initialDay)
   const [branchId, setBranchId] = useState<string>(
     payment?.branchId ?? target?.branchId ?? NO_BRANCH,
@@ -103,6 +104,10 @@ function PaymentForm({
     const amountCents = parseAmountToCents(amount)
     if (amountCents == null) {
       setError('Enter an amount like 45 or 45.50.')
+      return
+    }
+    if (amountCents > MAX_PAYMENT_CENTS) {
+      setError(`The most one payment can be is ${formatMoneyCents(MAX_PAYMENT_CENTS)}.`)
       return
     }
     const parsedDay = localDateFromInput(day)
@@ -121,7 +126,7 @@ function PaymentForm({
           ? {
               branchId: branchId === NO_BRANCH ? null : branchId,
               // Keep the original time unless the day itself was changed.
-              ...(parsedDay && (!payment || day !== initialDay)
+              ...(parsedDay && day !== initialDay
                 ? { paidAt: paidAtForDay(parsedDay) }
                 : {}),
             }
@@ -314,11 +319,13 @@ function Modal({
   )
 }
 
-// A list of payments with add / edit / delete. Two uses:
+// A list of payments with edit / delete, and add when a `target` is given. Two uses:
 //  * the Check-ins page — every payment of ONE visit (`target` = that visit);
 //    this is where a skipped or mistyped kiosk amount is put right.
-//  * the Report — the payments with NO check-in in the period
-//    (`withDateBranch`: each has its own day and branch, and shows its day).
+//  * the Report — the payments with NO check-in in the period, e.g. left behind
+//    by a deleted customer (`withDateBranch`: each has its own day and branch, and
+//    shows its day). No `target`, so none can be added: a new payment always
+//    belongs to a visit.
 export function VisitPaymentsDialog({
   title = 'Payments for this visit',
   subtitle,
@@ -326,7 +333,6 @@ export function VisitPaymentsDialog({
   payments,
   target,
   withDateBranch = false,
-  defaultDay,
   onClose,
 }: {
   title?: string
@@ -335,7 +341,6 @@ export function VisitPaymentsDialog({
   payments: EditablePayment[]
   target?: NewPaymentTarget
   withDateBranch?: boolean
-  defaultDay?: Date
   onClose: () => void
 }) {
   const del = useDeletePayment()
@@ -470,13 +475,11 @@ export function VisitPaymentsDialog({
             onCancel={() => setEditingId(null)}
           />
         </div>
-      ) : addOpen ? (
+      ) : !target ? null : addOpen ? (
         <div className="rounded-xl bg-slate-50 p-4">
           <h3 className="mb-3 font-semibold text-slate-900">Add a payment</h3>
           <PaymentForm
             target={target}
-            withDateBranch={withDateBranch}
-            defaultDay={defaultDay}
             submitLabel="Add payment"
             onDone={() => {
               setAddOpen(false)
