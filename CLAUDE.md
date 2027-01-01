@@ -129,6 +129,12 @@ new), and fire the confirmation SMS. Redeeming a reward keeps the visit's +1 poi
 - **TypeScript strict**; no `any`. Derive types from the DB schema where possible.
 - **Supabase is the source of truth**: all schema changes go through a migration in
   `supabase/migrations/`. Do not edit tables only in the dashboard.
+- **Hosted migrations go through CI** (`.github/workflows/ci.yml`): every PR runs typecheck,
+  lint, build and a from-scratch apply of all migrations; a push to `main` (or a manual run
+  on `main`) then runs `supabase db push --remote` against the hosted project (secrets
+  `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_ID`, `SUPABASE_DB_PASSWORD`; GitHub environment
+  `production`). Don't run `db push` by hand, and never edit a migration that has reached
+  `main` — add a new one.
 - **Row Level Security is required** on every table before it ships. Kiosk uses a
   limited anon/public path; staff routes require an authenticated session.
   - **Intentional exception — anon self-serve RPCs are unauthenticated.** The kiosk

@@ -41,8 +41,25 @@ local Supabase project. Config lives in `supabase/config.jsonc`.
 - `yarn db:seed:report:clear` — remove that sample data again.
 - `yarn dev:remote` — run the dev server against the hosted project in `.env` instead.
 
-New migrations: add the file under `supabase/migrations/`, run `yarn db:reset` to test it
-locally, then apply to the hosted project with `yarn supabase db push`.
+New migrations: add the file under `supabase/migrations/` and test it locally
+(`yarn supabase migration up` keeps your local data; `yarn db:reset` starts clean). You don't
+apply it to the hosted project yourself: **merging to `main` does it** — see below.
+
+### CI and hosted migrations (`.github/workflows/ci.yml`)
+
+- Every pull request: typecheck, lint and build, plus a fresh Postgres with every migration
+  applied from scratch.
+- A push to `main` (or Actions → CI → **Run workflow** on `main`) then links the hosted project
+  and runs `supabase db push --remote`: a dry run listing what will be applied, the push, then
+  the migration list. The hosted database is never reset or seeded.
+- One-time setup on GitHub: repository secrets `SUPABASE_ACCESS_TOKEN` (a personal access
+  token from https://supabase.com/dashboard/account/tokens), `SUPABASE_PROJECT_ID` (the project
+  ref) and `SUPABASE_DB_PASSWORD`, and an environment named `production` (add a required
+  reviewer there if you want to approve each deploy).
+- Before the first run, check the hosted history matches the files:
+  `yarn supabase link --project-ref <ref>` then `yarn supabase migration list --remote`. Every
+  migration already on the hosted database must show as applied, otherwise the push would run
+  it again.
 
 ## Hosted project
 
