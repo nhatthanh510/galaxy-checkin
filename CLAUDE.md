@@ -151,7 +151,7 @@ new), and fire the confirmation SMS. Redeeming a reward keeps the visit's +1 poi
   `src/types/index.ts` are still what the mappers use.
 - **Hosted migrations go through CI** (`.github/workflows/ci.yml`): every PR runs typecheck,
   lint, build and a from-scratch apply of all migrations; a push to `main` (or a manual run
-  on `main`) then runs `supabase db push --remote` against the hosted project (secrets
+  on `main`) then runs `supabase db push --remote --yes` against the hosted project (secrets
   `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_ID`, `SUPABASE_DB_PASSWORD`; GitHub environment
   `production`). Don't run `db push` by hand, and never edit a migration that has reached
   `main` — add a new one.

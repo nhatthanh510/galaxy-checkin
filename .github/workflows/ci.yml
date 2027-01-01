@@ -104,5 +104,7 @@ jobs:
       - name: Migrations that will be applied
         run: yarn supabase db push --remote --dry-run
       - name: Apply them
-        run: yarn supabase db push --remote
+        # --yes: the CLI asks for confirmation before changing a hosted project and a CI run
+        # has nobody to answer (without it the step stops with "Nothing was changed").
+        run: yarn supabase db push --remote --yes
       - run: yarn supabase migration list --remote

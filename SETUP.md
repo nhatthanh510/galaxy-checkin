@@ -68,7 +68,7 @@ You don't apply migrations to the hosted project yourself: **merging to `main` d
   applied from scratch, a check that `src/types/database.types.ts` is up to date, and a
   check that `supabase/schemas/` matches the migrations.
 - A push to `main` (or Actions → CI → **Run workflow** on `main`) then links the hosted project
-  and runs `supabase db push --remote`: a dry run listing what will be applied, the push, then
+  and runs `supabase db push --remote --yes`: a dry run listing what will be applied, the push, then
   the migration list. The hosted database is never reset or seeded.
 - One-time setup on GitHub: repository secrets `SUPABASE_ACCESS_TOKEN` (a personal access
   token from https://supabase.com/dashboard/account/tokens), `SUPABASE_PROJECT_ID` (the project
