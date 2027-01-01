@@ -180,7 +180,7 @@ export function DailyCheckins() {
       <div className="mb-4">
         <h1 className="text-2xl font-bold">Check-in activity</h1>
         <p className="mt-1 text-sm text-slate-500">
-          Every check-in — who checked in, when, and at which branch.
+          Every check-in — who checked in, when, for which services, and at which branch.
         </p>
       </div>
 
@@ -313,7 +313,8 @@ export function DailyCheckins() {
       )}
       {error && <p className="text-red-600">{error.message}</p>}
 
-      {!isLoading && !error && (
+      {/* Keep the table up if a background refresh fails; the next one retries. */}
+      {rows && (
         <>
           <p className="mb-2 text-sm text-slate-500">
             Showing{' '}
@@ -329,6 +330,7 @@ export function DailyCheckins() {
                 <tr>
                   <th className="w-20 px-3 py-3 font-medium sm:w-24 sm:px-4">Time</th>
                   <th className="px-2 py-3 font-medium sm:px-4">Customer</th>
+                  <th className="hidden px-4 py-3 font-medium xl:table-cell">Services</th>
                   <th className="px-2 py-3 text-right font-medium sm:px-4 sm:text-left">Branch</th>
                   <th className="px-2 py-3 text-right font-medium sm:px-4">Paid</th>
                 </tr>
@@ -352,7 +354,7 @@ export function DailyCheckins() {
                 })}
                 {pageItems.length === 0 && (
                   <tr>
-                    <td colSpan={4} className="px-4 py-16 text-center text-slate-400">
+                    <td colSpan={5} className="px-4 py-16 text-center text-slate-400">
                       {search.trim() || branchFilter !== ALL
                         ? 'No check-ins match your filters in this range.'
                         : 'No check-ins in this range.'}
@@ -412,7 +414,7 @@ function ActivityRows({
     <>
       {showDay && (
         <tr>
-          <td colSpan={4} className="sticky top-11 z-[9] p-0">
+          <td colSpan={5} className="sticky top-11 z-[9] p-0">
             <div className="flex items-center gap-2 border-y border-brand-100 bg-brand-50 px-4 py-2">
               <span className="text-sm font-bold text-brand-800">
                 {dayLabel(new Date(r.createdAt))}
@@ -463,8 +465,21 @@ function ActivityRows({
                   <CopyablePhone phone={r.customerPhone} />
                 </div>
               )}
+              {/* No room for the Services column below xl: list them here. */}
+              {r.serviceNames.length > 0 && (
+                <div className="mt-0.5 text-xs text-slate-600 xl:hidden">
+                  {r.serviceNames.join(', ')}
+                </div>
+              )}
             </div>
           </div>
+        </td>
+        <td className="hidden min-w-[14rem] px-4 py-3 align-middle text-slate-700 xl:table-cell">
+          {r.serviceNames.length > 0 ? (
+            r.serviceNames.join(', ')
+          ) : (
+            <span className="text-slate-400">—</span>
+          )}
         </td>
         <td className="whitespace-nowrap px-2 py-3 text-right align-middle sm:px-4 sm:text-left">
           {r.branchName ? (

@@ -294,8 +294,9 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
     from the check-in, only accepts a check-in from the last hour, and is a no-op if the visit
     already has payments (safe retry). Admin: there is **no separate takings page** — the
     **Report** has a **Takings** section (`ReportTakings.tsx`: Cash / Card / Total for the
-    report's period + branch, one line per day on a multi-day period, and a link to view / add
-    payments with **no check-in**), and the **Check-ins** page has a **Paid** column that opens
+    report's period + branch, one line per day on a multi-day period, and, when there are
+    any, a link to view / fix payments with **no check-in**, e.g. left by a deleted customer —
+    none can be added there), and the **Check-ins** page has a **Paid** column that opens
     a visit's payments to add or fix them (a payment added there takes the visit's time, so it
     counts on the visit's day). Hooks in `src/lib/queries/usePayments.ts`, the shared dialog in
     `src/routes/admin/paymentParts.tsx`, money in cents (`formatMoneyCents`). The same-day

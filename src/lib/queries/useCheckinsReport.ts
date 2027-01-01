@@ -27,6 +27,8 @@ export interface CheckinReportRow {
   customerTier: CustomerTier
   branchId: string | null
   branchName: string | null
+  // Services picked for this visit, A–Z (empty = the customer skipped the step).
+  serviceNames: string[]
   // Cash / card amounts recorded for this visit (empty = none recorded).
   payments: { id: string; method: PaymentMethod; amountCents: number; note: string }[]
 }
@@ -40,12 +42,29 @@ interface RawRow {
   customer_id: string | null
   customer: { name: string; phone: string; lifetime_points: number; tier: CustomerTier | null } | null
   branch: { id: string; name: string } | null
+  checkin_service: { service: { name: string } | null }[] | null
   payment: { id: string; method: PaymentMethod; amount_cents: number; note: string | null }[] | null
 }
 
 const PAGE_SIZE = 1000
 
-// Admin: check-ins joined to customer + branch, newest first. A customer with
+// How often an open page re-reads the check-ins, so a kiosk check-in shows up
+// without a refresh. A single day is a small read; longer ranges (and "All") can
+// be thousands of rows, so they go slower. A range that ended before today can't
+// gain check-ins, so it isn't polled. (Polling pauses while the tab is hidden;
+// the refetch on focus covers coming back to it.)
+const POLL_DAY_MS = 10_000
+const POLL_LONG_MS = 60_000
+
+function pollInterval(range: { start: string; end: string } | null): number | false {
+  if (!range) return POLL_LONG_MS
+  const end = new Date(range.end).getTime()
+  if (end <= Date.now()) return false
+  // 25 h: the day the clocks go back is still a single day.
+  return end - new Date(range.start).getTime() <= 25 * 3_600_000 ? POLL_DAY_MS : POLL_LONG_MS
+}
+
+// Admin: check-ins joined to customer + branch + services, newest first. A customer with
 // several visits appears once per visit. Reads the checkin table directly (admin
 // RLS covers SELECT); pages through in case the result exceeds PostgREST's
 // 1000-row cap.
@@ -62,7 +81,7 @@ export function useCheckinsReport(from: Date | null, to: Date | null) {
         let q = getSupabase()
           .from('checkin')
           .select(
-            'id, created_at, status, customer_id, customer:customer_id(name, phone, lifetime_points, tier), branch:branch_id(id, name), payment(id, method, amount_cents, note)',
+            'id, created_at, status, customer_id, customer:customer_id(name, phone, lifetime_points, tier), branch:branch_id(id, name), checkin_service(service:service_id(name)), payment(id, method, amount_cents, note)',
           )
         // Range mode: bound by [start, end). All mode: no date filter.
         if (range) q = q.gte('created_at', range.start).lt('created_at', range.end)
@@ -83,6 +102,10 @@ export function useCheckinsReport(from: Date | null, to: Date | null) {
             customerTier: r.customer?.tier ?? customerTier(r.customer?.lifetime_points ?? 0),
             branchId: r.branch?.id ?? null,
             branchName: r.branch?.name ?? null,
+            serviceNames: (r.checkin_service ?? [])
+              .map((cs) => cs.service?.name)
+              .filter((n): n is string => Boolean(n))
+              .sort((a, b) => a.localeCompare(b)),
             payments: (r.payment ?? []).map((p) => ({
               id: p.id,
               method: p.method,
@@ -95,6 +118,9 @@ export function useCheckinsReport(from: Date | null, to: Date | null) {
       }
       return rows
     },
-    staleTime: 30 * 1000,
+    // Always re-read when the page is opened or its tab is focused, even seconds
+    // after the last read: a check-in may just have happened on the kiosk.
+    staleTime: 0,
+    refetchInterval: () => pollInterval(range),
   })
 }
