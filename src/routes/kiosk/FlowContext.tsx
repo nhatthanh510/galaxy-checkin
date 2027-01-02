@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { Promotion } from '../../lib/useEligiblePromotions'
 import type { Customer, PaymentEntry } from '../../types'
 import { FlowContext, type FlowContextValue, type FlowState } from './kioskFlowContext'
 
@@ -10,6 +11,8 @@ const emptyState: FlowState = {
   customer: null,
   selectedServiceIds: [],
   payments: [],
+  priceCents: 0,
+  reward: null,
 }
 
 export function KioskFlowProvider({ children }: { children: ReactNode }) {
@@ -30,7 +33,14 @@ export function KioskFlowProvider({ children }: { children: ReactNode }) {
     [],
   )
   const setCustomer = useCallback(
-    (customer: Customer | null) => setState((s) => ({ ...s, customer })),
+    (customer: Customer | null) =>
+      setState((s) =>
+        s.customer?.id === customer?.id
+          ? { ...s, customer }
+          : // Went back and entered another number: the amounts and the reward
+            // belong to the previous customer.
+            { ...s, customer, payments: [], priceCents: 0, reward: null },
+      ),
     [],
   )
   const toggleService = useCallback(
@@ -56,6 +66,18 @@ export function KioskFlowProvider({ children }: { children: ReactNode }) {
       setState((s) => ({ ...s, payments: s.payments.filter((_, i) => i !== index) })),
     [],
   )
+  const setPriceCents = useCallback(
+    (cents: number | ((current: number) => number)) =>
+      setState((s) => ({
+        ...s,
+        priceCents: typeof cents === 'function' ? cents(s.priceCents) : cents,
+      })),
+    [],
+  )
+  const setReward = useCallback(
+    (reward: Promotion | null) => setState((s) => ({ ...s, reward })),
+    [],
+  )
   const reset = useCallback(() => setState(emptyState), [])
 
   // Lock the document while any kiosk screen is up (no page scroll / bounce /
@@ -77,6 +99,8 @@ export function KioskFlowProvider({ children }: { children: ReactNode }) {
       setPayments,
       addPayment,
       removePayment,
+      setPriceCents,
+      setReward,
       reset,
     }),
     [
@@ -90,6 +114,8 @@ export function KioskFlowProvider({ children }: { children: ReactNode }) {
       setPayments,
       addPayment,
       removePayment,
+      setPriceCents,
+      setReward,
       reset,
     ],
   )

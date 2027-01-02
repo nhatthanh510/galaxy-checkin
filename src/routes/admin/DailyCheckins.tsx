@@ -10,10 +10,8 @@ import { Pagination } from '../../components/Pagination'
 import { usePagination } from '../../components/usePagination'
 import { DateChip } from './customersListParts'
 import { CopyablePhone } from '../../components/CopyablePhone'
-import { formatMoneyCents } from '../../lib/money'
-import { METHOD_ICON_COLOR } from '../../lib/payment'
-import { PaymentMethodIcon } from '../../components/PaymentMethodIcon'
 import { VisitPaymentsDialog } from './paymentParts'
+import { PaidLines } from './refundParts'
 
 // Sentinel branch-filter values (the Select needs string values).
 const ALL = '__all__'
@@ -63,7 +61,7 @@ export function DailyCheckins() {
 
   const { data: rows, isLoading, error } = useCheckinsReport(from, to)
   const { data: branches } = useBranches(true)
-  const paymentsRow = paymentsFor ? (rows ?? []).find((r) => r.id === paymentsFor) : undefined
+  const paymentsRow = paymentsFor ? rows?.find((r) => r.id === paymentsFor) : undefined
 
   // Rows after branch + search filters.
   const visible = useMemo(() => {
@@ -104,12 +102,6 @@ export function DailyCheckins() {
     const d = new Date(iso)
     return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
   }
-  // Per-day visit counts within the current page, shown on each day header.
-  const pageDayCounts = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const r of pageItems) m.set(dayKey(r.createdAt), (m.get(dayKey(r.createdAt)) ?? 0) + 1)
-    return m
-  }, [pageItems])
 
   const branchOptions = [
     { value: ALL, label: 'All branches' },
@@ -130,15 +122,13 @@ export function DailyCheckins() {
         return 'Date: Last 7 days'
       case 'all':
         return 'Date: All time'
-      case 'custom':
+      default: // custom ('today' has no chip)
         return `Date: ${customFrom.toLocaleDateString()} – ${customTo.toLocaleDateString()}`
-      default:
-        return ''
     }
   }
   const branchChipLabel = () => {
     if (branchFilter === UNASSIGNED) return 'Branch: Unassigned'
-    return `Branch: ${(branches ?? []).find((b) => b.id === branchFilter)?.name ?? 'Selected'}`
+    return `Branch: ${branches?.find((b) => b.id === branchFilter)?.name ?? 'Selected'}`
   }
   const activeFilters: { key: string; label: string; clear: () => void }[] = [
     search.trim() && {
@@ -347,7 +337,7 @@ export function DailyCheckins() {
                       key={r.id}
                       row={r}
                       showDay={showDay}
-                      dayCount={pageDayCounts.get(dayKey(r.createdAt)) ?? 0}
+                      dayCount={pageItems.filter((x) => dayKey(x.createdAt) === dayKey(r.createdAt)).length}
                       onPayments={() => setPaymentsFor(r.id)}
                     />
                   )
@@ -381,6 +371,7 @@ export function DailyCheckins() {
             { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false },
           )}${paymentsRow.branchName ? ` · ${paymentsRow.branchName}` : ''}`}
           payments={paymentsRow.payments}
+          refunds={paymentsRow.refunds}
           target={{
             checkinId: paymentsRow.id,
             customerId: paymentsRow.customerId,
@@ -503,19 +494,7 @@ function ActivityRows({
             {r.payments.length === 0 ? (
               <span className="text-sm font-medium text-brand-600">+ Add</span>
             ) : (
-              r.payments.map((p) => (
-                <span
-                  key={p.id}
-                  className="flex items-center justify-end gap-1.5 text-sm tabular-nums text-slate-700"
-                >
-                  <PaymentMethodIcon
-                    method={p.method}
-                    labelled
-                    className={`h-4 w-4 ${METHOD_ICON_COLOR[p.method]}`}
-                  />
-                  <span className="font-semibold">{formatMoneyCents(p.amountCents)}</span>
-                </span>
-              ))
+              <PaidLines payments={r.payments} refunds={r.refunds} />
             )}
           </button>
         </td>

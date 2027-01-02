@@ -1,9 +1,7 @@
 import type { CheckinHistoryItem, LoyaltyTransaction } from '../../types'
 import { Pagination } from '../../components/Pagination'
 import { usePagination } from '../../components/usePagination'
-import { formatMoneyCents } from '../../lib/money'
-import { METHOD_ICON_COLOR } from '../../lib/payment'
-import { PaymentMethodIcon } from '../../components/PaymentMethodIcon'
+import { PaidLines } from './refundParts'
 
 // Paginated visit-history table.
 export function VisitHistory({ checkins }: { checkins: CheckinHistoryItem[] }) {
@@ -126,16 +124,7 @@ function VisitRow({ visit }: { visit: CheckinHistoryItem }) {
         {visit.payments.length === 0 ? (
           <span className="text-slate-300">—</span>
         ) : (
-          visit.payments.map((p) => (
-            <span key={p.id} className="flex items-center justify-end gap-1.5 tabular-nums">
-              <PaymentMethodIcon
-                method={p.method}
-                labelled
-                className={`h-4 w-4 ${METHOD_ICON_COLOR[p.method]}`}
-              />
-              <span className="font-semibold text-slate-800">{formatMoneyCents(p.amountCents)}</span>
-            </span>
-          ))
+          <PaidLines payments={visit.payments} refunds={visit.refunds} />
         )}
       </td>
       <td className="px-4 py-2">

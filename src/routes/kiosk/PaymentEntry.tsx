@@ -7,9 +7,13 @@ import { BackButton } from '../../components/BackButton'
 import { PaymentMethodIcon } from '../../components/PaymentMethodIcon'
 import { formatMoneyCents, MAX_PAYMENT_CENTS } from '../../lib/money'
 import { METHOD_LABEL } from '../../lib/payment'
+import { amountAfterReward, formatReward } from '../../lib/reward'
+import { useEligiblePromotions, type Promotion } from '../../lib/useEligiblePromotions'
 import type { PaymentMethod } from '../../types'
 import { useKioskFlow } from './useKioskFlow'
 import { useConfirmUnload } from './useConfirmUnload'
+import { PaymentRewards } from './PaymentRewards'
+import { previewCustomer } from './previewCustomer'
 
 // A split rarely needs more than two entries (part cash, part card); the cap
 // just stops the list growing without end on a tablet left alone.
@@ -24,16 +28,27 @@ const MAX_ENTRIES = 4
 // Paying part cash and part card is the rare case, so it sits behind a small
 // link: there each tap adds an entry to a list and NEXT finishes.
 //
+// Rewards are offered here, before the money is recorded, so the amount saved is
+// the discounted one. The keypad always types the full price; the reward comes
+// off it (to a whole dollar) whether it was picked before or after typing. A
+// split with a reward divides that fixed amount to pay: each part comes off
+// what's left, and a tile tapped with nothing typed takes the rest.
+//
 // The amounts stay in the flow and are saved with the check-in on the success
 // screen. Nothing about the day's takings is shown here — totals are admin-only.
 export function PaymentEntry() {
   const navigate = useNavigate()
   const flow = useKioskFlow()
-  // The amount being typed, in cents. Keys fill it from the right like a cash
+  // Split mode: the part being typed, in cents. (Outside split mode the keypad
+  // edits flow.priceCents.) Keys fill an amount from the right like a cash
   // register (4, 5, 5, 0 -> $45.50), so the keypad needs no decimal key.
-  const [cents, setCents] = useState(0)
+  const [partCents, setPartCents] = useState(0)
   // Split mode. Starts on if entries are already there (came back to this step).
   const [split, setSplit] = useState(flow.payments.length > 0)
+
+  const promotions = useEligiblePromotions(flow.phone ? previewCustomer(flow) : null)
+  // Looked up again rather than trusted, in case it stopped being on offer.
+  const reward = promotions.find((p) => p.id === flow.reward?.id) ?? null
 
   // Kiosk guard: only valid mid-flow (see ServiceSelection) — a refresh or a
   // deep link has no phone in memory, so go back to the start.
@@ -43,35 +58,81 @@ export function PaymentEntry() {
 
   useConfirmUnload(Boolean(flow.phone))
 
+  const price = flow.priceCents
+  const toPay = reward ? amountAfterReward(price, reward.rewardType, reward.rewardValue) : price
+  const total = flow.payments.reduce((sum, p) => sum + p.amountCents, 0)
+  const hasEntries = flow.payments.length > 0
+  // Splitting a discounted price: the parts must add up to exactly toPay.
+  const fixedSplit = split && reward != null
+  const left = Math.max(0, toPay - total)
+  // The last part allowed has to be the rest, or the split could never finish.
+  const lastPart = fixedSplit && flow.payments.length === MAX_ENTRIES - 1
+
+  const maxTyped = !fixedSplit ? MAX_PAYMENT_CENTS : lastPart ? 0 : left
+  const setTyped = split ? setPartCents : flow.setPriceCents
   // Updater form, so two key presses handled before a re-render both count.
   const onDigit = (d: string) =>
-    setCents((current) => {
+    setTyped((current) => {
       const next = current * 10 + Number(d)
-      return next > MAX_PAYMENT_CENTS ? current : next
+      return next > maxTyped ? current : next
     })
-  const onDelete = () => setCents((current) => Math.floor(current / 10))
-  const onClear = () => setCents(0)
+  const onDelete = () => setTyped((current) => Math.floor(current / 10))
+  const onClear = () => setTyped(0)
 
+  // The big number, which is also what a tap on Cash / Card records.
+  const amount = !split ? toPay : partCents > 0 || !fixedSplit ? partCents : left
   const full = split && flow.payments.length >= MAX_ENTRIES
-  const canPay = cents > 0 && !full
-  const goNext = () => navigate('/kiosk/success')
+  const canPay = amount > 0 && !full
+  // The reward covers the whole price: no Cash / Card to ask for.
+  const nothingToPay = !split && reward != null && price > 0 && toPay === 0
+
+  const goNext = () => {
+    // Keep the reward in step with the one the amount was worked out from.
+    flow.setReward(reward)
+    navigate('/kiosk/success')
+  }
 
   const pay = (method: PaymentMethod) => {
-    if (!canPay) return
     if (split) {
-      flow.addPayment({ method, amountCents: cents })
-      setCents(0)
+      flow.addPayment({ method, amountCents: amount })
+      setPartCents(0)
       return
     }
     // One tap: this amount is the whole payment — record it and continue.
-    flow.setPayments([{ method, amountCents: cents }])
+    flow.setPayments([{ method, amountCents: amount }])
     goNext()
+  }
+
+  const payNothing = () => {
+    flow.setPayments([])
+    goNext()
+  }
+
+  const startSplit = () => {
+    // Without a reward, an amount already typed becomes the first part.
+    setPartCents(reward ? 0 : price)
+    setSplit(true)
   }
 
   const cancelSplit = () => {
     flow.setPayments([])
-    setCents(0)
+    setPartCents(0)
+    // With a reward the full price was typed before splitting: keep it.
+    if (!reward) flow.setPriceCents(0)
     setSplit(false)
+  }
+
+  const selectReward = (promo: Promotion | null) => {
+    if (split) {
+      // Parts typed so far were of the full price: add them up, take the reward
+      // off that, and go back to the one-tap screen. (Over the cap: type again.)
+      const sum = total + partCents
+      flow.setPriceCents(sum > MAX_PAYMENT_CENTS ? 0 : sum)
+      flow.setPayments([])
+      setPartCents(0)
+      setSplit(false)
+    }
+    flow.setReward(promo)
   }
 
   // A physical keyboard works too (desktop / testing), like the phone screen.
@@ -86,10 +147,25 @@ export function PaymentEntry() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [])
+  })
 
-  const total = flow.payments.reduce((sum, p) => sum + p.amountCents, 0)
-  const hasEntries = flow.payments.length > 0
+  const hint = () => {
+    if (fixedSplit) {
+      if (left === 0) return 'All paid — tap NEXT'
+      if (partCents > 0) return 'Tap Cash or Card to add it'
+      return lastPart
+        ? 'Tap Cash or Card for the rest'
+        : 'Type a part, or tap Cash or Card for the rest'
+    }
+    if (full) return 'That is the most parts for one visit'
+    if (split) {
+      if (partCents > 0) return 'Tap Cash or Card to add it'
+      return hasEntries ? 'Type the next amount, or tap NEXT' : 'Type the amount'
+    }
+    if (nothingToPay) return 'Your reward covers it all'
+    if (price === 0) return reward ? 'Type the price before the discount' : 'Type the amount'
+    return 'How did you pay?'
+  }
 
   return (
     <KioskLayout>
@@ -97,7 +173,11 @@ export function PaymentEntry() {
         <div className="flex items-center gap-4">
           <BackButton />
           <h1 className="text-2xl font-black tracking-wide text-white sm:text-3xl short-desktop:text-2xl">
-            {split ? 'Split payment' : 'How much did you pay today?'}
+            {split
+              ? 'Split payment'
+              : reward
+                ? 'What is the full price?'
+                : 'How much did you pay today?'}
           </h1>
         </div>
 
@@ -106,20 +186,39 @@ export function PaymentEntry() {
             tool for typing it. Stacked on a narrow screen the order is amount,
             keypad, choice (the order you use them in), which is why the left
             column is two grid cells. */}
-        <div className="mt-4 grid min-h-0 flex-1 grid-cols-1 content-start gap-x-12 gap-y-6 overflow-y-auto overscroll-contain lg:grid-cols-2 lg:content-center-safe lg:gap-y-6">
+        <div className="scrollbar-slim mt-4 grid min-h-0 flex-1 grid-cols-1 content-start gap-x-12 gap-y-6 overflow-y-auto overscroll-contain lg:grid-cols-2 lg:content-center-safe lg:gap-y-6">
           {/* The amount: the largest thing on the screen. At most $999.99, so
               it can be this big without ever wrapping. The heading already
               asks for it, so it carries no label of its own. */}
-          <div className="lg:col-start-1 lg:row-start-1 lg:self-start">
+          <div className="min-w-0 lg:col-start-1 lg:row-start-1 lg:self-start">
+            {/* A split with a reward is a fixed amount: change the reward by
+                cancelling the split. */}
+            {!fixedSplit && (
+              <PaymentRewards promotions={promotions} selected={reward} onSelect={selectReward} />
+            )}
+            {reward && (
+              <p className="text-xl font-semibold tabular-nums text-white/70">
+                {formatMoneyCents(price)}{' '}
+                <span className="text-brand-300">
+                  − {formatReward(reward.rewardType, reward.rewardValue)}
+                </span>
+                {fixedSplit && ` = ${formatMoneyCents(toPay)} to pay`}
+              </p>
+            )}
             <div
               aria-label="Amount"
               aria-live="polite"
               className={
                 'text-7xl font-black tabular-nums tracking-tight sm:text-8xl short-desktop:text-7xl ' +
-                (cents > 0 ? 'text-white' : 'text-white/25')
+                (amount > 0 || nothingToPay ? 'text-white' : 'text-white/25')
               }
             >
-              {formatMoneyCents(cents)}
+              {formatMoneyCents(amount)}
+              {reward && !split && (
+                <span className="ml-3 text-2xl font-semibold tracking-normal text-white/60">
+                  to pay
+                </span>
+              )}
             </div>
           </div>
 
@@ -135,39 +234,33 @@ export function PaymentEntry() {
               aria-live="polite"
               className={
                 'text-xl font-semibold sm:text-2xl short-desktop:text-xl ' +
-                (canPay ? 'text-white' : 'text-white/40')
+                (canPay || nothingToPay || (fixedSplit && left === 0)
+                  ? 'text-white'
+                  : 'text-white/40')
               }
             >
-              {full
-                ? 'That is the most parts for one visit'
-                : cents === 0
-                  ? split && hasEntries
-                    ? 'Type the next amount, or tap NEXT'
-                    : 'Type the amount'
-                  : split
-                    ? 'Tap Cash or Card to add it'
-                    : 'How did you pay?'}
+              {hint()}
             </p>
-            <div className="mt-3 grid grid-cols-2 gap-3 sm:gap-4">
-              <MethodTile
-                method="cash"
-                disabled={!canPay}
-                onClick={() => pay('cash')}
-              />
-              <MethodTile
-                method="card"
-                disabled={!canPay}
-                onClick={() => pay('card')}
-              />
-            </div>
+            {nothingToPay ? (
+              <NextButton onClick={payNothing} className="mt-3 w-full">
+                Nothing to pay – NEXT
+              </NextButton>
+            ) : (
+              <div className="mt-3 grid grid-cols-2 gap-3 sm:gap-4">
+                <MethodTile method="cash" disabled={!canPay} onClick={() => pay('cash')} />
+                <MethodTile method="card" disabled={!canPay} onClick={() => pay('card')} />
+              </div>
+            )}
 
-            {!split ? (
+            {nothingToPay ? null : !split ? (
               // The rare case, as an outlined secondary button: plainly tappable
               // (border, icons, chevron) but far quieter than the two tiles.
               <button
                 type="button"
-                onClick={() => setSplit(true)}
-                className="mt-4 flex min-h-14 w-full touch-manipulation select-none items-center gap-3 rounded-2xl border-2 border-white/20 px-5 text-left text-lg font-semibold text-white/80 transition hover:border-white/40 hover:bg-white/5 hover:text-white active:scale-[0.98]"
+                onClick={startSplit}
+                // With a reward the price must be known before it is divided.
+                disabled={reward != null && price === 0}
+                className="disabled:pointer-events-none disabled:opacity-40 mt-4 flex min-h-14 w-full touch-manipulation select-none items-center gap-3 rounded-2xl border-2 border-white/20 px-5 text-left text-lg font-semibold text-white/80 transition hover:border-white/40 hover:bg-white/5 hover:text-white active:scale-[0.98]"
               >
                 <span className="flex items-center gap-1 text-white/60" aria-hidden>
                   <PaymentMethodIcon method="cash" className="h-6 w-6" />
@@ -231,16 +324,19 @@ export function PaymentEntry() {
           <div className="flex shrink-0 items-center gap-4 border-t border-white/10 pt-3 sm:pt-4">
             <div aria-live="polite">
               <p className="text-base font-medium text-white/50">
-                {hasEntries
-                  ? `Total of ${flow.payments.length} ${flow.payments.length === 1 ? 'part' : 'parts'}`
-                  : 'Nothing added yet'}
+                {fixedSplit
+                  ? 'Left to pay'
+                  : hasEntries
+                    ? `Total of ${flow.payments.length} ${flow.payments.length === 1 ? 'part' : 'parts'}`
+                    : 'Nothing added yet'}
               </p>
               <p
                 className={
-                  'text-3xl font-black tabular-nums ' + (hasEntries ? 'text-white' : 'text-white/25')
+                  'text-3xl font-black tabular-nums ' +
+                  (hasEntries || fixedSplit ? 'text-white' : 'text-white/25')
                 }
               >
-                {formatMoneyCents(total)}
+                {formatMoneyCents(fixedSplit ? left : total)}
               </p>
             </div>
             {/* Cancel sits beside NEXT as the other way out, in a muted red
@@ -253,7 +349,11 @@ export function PaymentEntry() {
             >
               Cancel split
             </button>
-            <NextButton onClick={goNext} disabled={!hasEntries || cents > 0} className="min-w-44">
+            <NextButton
+              onClick={goNext}
+              disabled={!hasEntries || partCents > 0 || (fixedSplit && left > 0)}
+              className="min-w-44"
+            >
               NEXT
             </NextButton>
           </div>

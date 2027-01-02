@@ -10,6 +10,8 @@ import type {
   LoyaltyTransactionRow,
   Payment,
   PaymentRow,
+  RewardRefund,
+  RewardRefundRow,
   Service,
   ServiceGroup,
   ServiceGroupRow,
@@ -96,6 +98,27 @@ export function mapLoyaltyTransaction(row: LoyaltyTransactionRow): LoyaltyTransa
     reason: row.reason,
     createdAt: row.created_at,
   }
+}
+
+// The embed that reads a visit's refunds with who made / undid them. Two foreign
+// keys point at profile, so each is named.
+export const REFUND_SELECT =
+  'reward_refund(id, label, method, amount_cents, created_at, undone_at, creator:profile!reward_refund_created_by_fkey(email), undoer:profile!reward_refund_undone_by_fkey(email))'
+
+// Newest first.
+export function mapRefunds(rows: RewardRefundRow[] | null): RewardRefund[] {
+  return (rows ?? [])
+    .map((r) => ({
+      id: r.id,
+      label: r.label,
+      method: r.method,
+      amountCents: r.amount_cents,
+      createdAt: r.created_at,
+      createdBy: r.creator?.email ?? null,
+      undoneAt: r.undone_at,
+      undoneBy: r.undoer?.email ?? null,
+    }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
 }
 
 export function mapPayment(row: PaymentRow): Payment {

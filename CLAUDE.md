@@ -96,17 +96,26 @@ Each step is its own route/screen. Dark theme, large touch targets, big NEXT but
    tiles, and a pinned bottom bar with the split's own total, a red-outlined "Cancel
    split" and NEXT). Entries stay in the flow state and are saved right after the check-in
    is created (`record_checkin_payments` RPC). No totals are shown on the kiosk.
+   **Rewards are offered here** (points redeem / birthday / standing promo, one per visit),
+   as rows above the amount, before the money is recorded, so the saved payment is the
+   discounted one. The keypad types the **full price**; with a reward the amount to pay is
+   rounded to a **whole dollar** (.50 and up rounds up: `amountAfterReward` in
+   `src/lib/reward.ts`), and $0 shows "Nothing to pay – NEXT" and saves no payment.
+   Eligibility uses the customer as they will be after this check-in (`previewCustomer`), so
+   9 points already unlocks a 10-point reward. Picking a reward only selects it
+   (`flow.reward`): points are spent on the success screen. A split with a reward divides the
+   fixed amount to pay, and NEXT needs $0 left.
 5. **Success** — green check, "You have checked in successfully!", and the customer's
-   points. The check-in is created here (status `waiting`, +1 point), then any reward
-   the customer is now eligible for (points redeem / birthday / standing promo) is shown
-   **inline with a Redeem/Claim button**, evaluated against the post-check-in balance —
-   so a customer who arrives at 9 points and needs 10 checks in to 10 and can redeem
-   immediately. Stays until **Done** (no per-screen countdown).
+   points. The check-in is created here (status `waiting`, +1 point), then the reward picked
+   on the payment step is redeemed and shown as "✓ Redeemed". No rewards are offered here
+   (the payment is already recorded). If the redeem fails, the check-in and payment stand and
+   a notice offers "Try again". Stays until **Done** (no per-screen countdown).
 
 **Returning the same day**: a known customer who already checked in today and enters
-their number again goes to `/kiosk/welcome-back` — points, tier, and any reward they can
-still take (hidden if they already took one today: one reward per visit, via the
-`customer_today_status` RPC, migration `0018`). No second check-in.
+their number again goes to `/kiosk/welcome-back` — points, tier, and any reward they could
+still use, with "Ask our staff to use it today" (hidden if they already took one today: one
+reward per visit, via the `customer_today_status` RPC, migration `0018`). It has no Redeem
+button: the visit is already paid, so an admin records it as a refund. No second check-in.
 
 **Idle timeout**: one kiosk-wide timer (`KioskIdleGuard`) — after 2 min untouched on any
 step, a "Still there?" prompt counts down 15 s, then the flow resets to the phone screen.
@@ -182,6 +191,15 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
 - `yarn dev` — start the Vite dev server
 - `yarn build` — production build
 - `yarn lint` / `yarn typecheck` — lint and type-check
+- `yarn test` / `yarn test:watch` / `yarn test:coverage` — unit and component tests (Vitest,
+  `src/**/*.test.ts(x)`, no database: `src/test/fakeSupabase.ts` stands in for the client).
+  Coverage must stay at 100% on the files listed in `vitest.config.ts` (the payment, reward and
+  refund feature); add a file to that list when it gets tests.
+- `yarn test:e2e` — Playwright tests in `e2e/` against the **local** stack (`yarn db:start`
+  first; once per machine: `npx playwright install chromium --only-shell`). They start their own
+  dev server on port 5199, always point it at the local database, and only create / delete rows
+  named `E2E …`. Includes the refund RPCs' permissions and a check that the SQL and TypeScript
+  reward rounding agree.
 - `yarn db:start` / `yarn db:stop` / `yarn db:status` — local Supabase in **Docker**
   (CLI is a devDependency; config in `supabase/config.jsonc`, ports 553xx)
 - `yarn db:reset` — wipe the local DB and re-apply migrations + seeds
@@ -301,6 +319,19 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
     counts on the visit's day). Hooks in `src/lib/queries/usePayments.ts`, the shared dialog in
     `src/routes/admin/paymentParts.tsx`, money in cents (`formatMoneyCents`). The same-day
     welcome-back path has no payment step.
+  - **Reward refunds** (migration `0022`): a reward used AFTER the visit was paid. The
+    payment row is never changed; an admin redeems against a **selected check-in** and the
+    money given back is a `reward_refund` row linked to it (method chosen by the admin, who
+    and when recorded), counted on the **visit's** day (`paid_at`). Written only by the
+    `SECURITY DEFINER`, admin-only RPCs `admin_refund_reward` (spends the reward and records
+    the refund in one transaction; works out the amount itself with the same whole-dollar
+    rounding as `amountAfterReward` — keep the two in step) and `admin_undo_reward_refund`
+    (gives the points / yearly claim back, keeps the row with `undone_at`, and rewords the
+    redeem's reason to `Undone: …` so it stops counting). One refund in force per visit; its
+    payments can't be edited until it is undone. UI: "Use a reward on this visit" in the
+    Check-ins **Paid** dialog, and a check-in picker in the customer page's redeem / birthday
+    dialogs (`src/routes/admin/refundParts.tsx`, hooks in `useRewardRefunds.ts`). The Report's
+    takings are payments less refunds: anything new that sums payments must subtract them.
   - **Not yet built**: staff live queue / status transitions, and awarding points on
     `completed` (points are currently granted at check-in, not completion).
 - The directory layout above still holds, now with `src/routes/admin/` and `src/lib/auth/`.

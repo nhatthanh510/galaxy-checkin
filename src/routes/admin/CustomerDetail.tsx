@@ -103,7 +103,7 @@ export function CustomerDetail() {
       <CopyablePhone phone={customer.phone} className="text-slate-500" />
 
       {/* Editable fields — keyed by id so the form re-seeds per customer. */}
-      <ProfileForm key={customer.id} customer={customer} />
+      <ProfileForm key={customer.id} customer={customer} checkins={checkins} />
 
       <CustomerTierControl
         key={`tier-${customer.id}`}

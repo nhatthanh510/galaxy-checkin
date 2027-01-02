@@ -5,23 +5,25 @@ import {
   useCreateCheckin,
   useDeviceBranch,
   useRecordCheckinPayments,
+  useRedeemPoints,
+  useTodayStatusCheck,
   AlreadyCheckedInTodayError,
 } from '../../lib/queries'
-import { useEligiblePromotions } from '../../lib/useEligiblePromotions'
+import type { Promotion } from '../../lib/useEligiblePromotions'
 import type { Customer } from '../../types'
 import { useKioskFlow } from './useKioskFlow'
 import { useConfirmUnload } from './useConfirmUnload'
-import { useRewardRedeem } from './useRewardRedeem'
 import { PointsProgressCard } from './PointsProgressCard'
-import { RewardList } from '../../components/RewardList'
+import { RedeemedReward } from '../../components/RedeemedReward'
 import { greetingName } from '../../lib/name'
 
 type Status = 'submitting' | 'success' | 'already' | 'error'
 
 // Step 5: confirmation. Creates the checkin (status `waiting`, +1 point) on
-// mount, then — against the resulting balance — offers any reward the customer
-// can now redeem/claim inline. Redeeming here sees today's point (a customer who
-// arrives at 9 and needs 10 checks in to 10 and can redeem right away).
+// mount, then redeems the reward picked on the payment step and saves the
+// payment. Redeeming after the check-in sees today's point (a customer who
+// arrives at 9 can use a 10-point reward right away). No rewards are offered
+// here: the amount is already recorded, so a discount now would make it wrong.
 // Stays until Done (no countdown of its own): the kiosk-wide idle timeout, with
 // its "Still there?" warning, takes it back to the start if it's left.
 export function Success() {
@@ -31,13 +33,16 @@ export function Success() {
   // This tablet's assigned branch (null when unassigned — check-in stays branchless).
   const { branch: deviceBranch } = useDeviceBranch()
   const [status, setStatus] = useState<Status>('submitting')
-  // The customer as of after check-in — drives reward eligibility. Updated in
-  // place after each redeem/claim so the offered rewards recompute.
+  // The customer as of after check-in, with the balance after any redeem.
   const [customer, setCustomer] = useState<Customer | null>(null)
-  const { onAct, actingId, redeemed, redeemedAny, error: redeemError } = useRewardRedeem(
-    customer,
-    setCustomer,
-  )
+  // The reward picked on the payment step is redeemed here, once the check-in
+  // (and its +1 point) exists. The payment already has the discount taken off, so
+  // a failure shows a notice with a retry and never undoes the check-in.
+  const redeem = useRedeemPoints()
+  const todayStatus = useTodayStatusCheck()
+  const [redeemed, setRedeemed] = useState<Promotion | null>(null)
+  const [redeemFailed, setRedeemFailed] = useState(false)
+  const [redeeming, setRedeeming] = useState(false)
   const submitted = useRef(false)
   // Saving the cash / card amounts typed on the payment step, once the check-in
   // exists. A failure here never undoes the check-in — it shows a notice with a
@@ -54,15 +59,36 @@ export function Success() {
       .catch(() => setPaymentFailed(true))
   }
 
-  const name = customer?.name ?? flow.customer?.name ?? flow.name ?? null
+  const name = customer?.name ?? flow.customer?.name ?? flow.name
 
   // Warn before a refresh/close while the check-in is still being created — a
   // reload here would abandon it mid-request (the flow resets to the start and
   // never retries). Once it's resolved, a refresh is harmless.
   useConfirmUnload(status === 'submitting')
 
-  // Rewards the customer can act on right now, from the post-check-in balance.
-  const promotions = useEligiblePromotions(customer)
+  const redeemReward = async (customerId: string, isRetry: boolean) => {
+    const reward = flow.reward
+    if (!reward) return
+    setRedeeming(true)
+    setRedeemFailed(false)
+    try {
+      // A failed call may still have gone through (lost response), so a retry
+      // first asks whether today's reward is already recorded: never spend twice.
+      const done = isRetry && (await todayStatus.mutateAsync(customerId)).rewardUsedToday
+      if (done) {
+        const cost = reward.pointsCost
+        setCustomer((c) => c && { ...c, pointsBalance: c.pointsBalance - cost })
+      } else {
+        const result = await redeem.mutateAsync({ customerId, programId: reward.programId })
+        setCustomer((c) => c && { ...c, pointsBalance: result.pointsBalance })
+      }
+      setRedeemed(reward)
+    } catch {
+      setRedeemFailed(true)
+    } finally {
+      setRedeeming(false)
+    }
+  }
 
   const runCheckin = () => {
     createCheckin
@@ -78,7 +104,7 @@ export function Success() {
         // Stamp the visit with this tablet's branch (null when unassigned).
         branchId: deviceBranch?.id ?? null,
       })
-      .then((result) => {
+      .then(async (result) => {
         // Build the post-check-in customer. For a KNOWN customer, keep their
         // stored birthday + birthdayRedeemedYear (create_checkin doesn't return
         // them) and overlay the fresh balances so birthday eligibility is right.
@@ -95,9 +121,10 @@ export function Success() {
             }
           : result.customer
         setCustomer(merged)
-        setStatus('success')
         checkinId.current = result.checkin.id
         savePayments()
+        await redeemReward(merged.id, false)
+        setStatus('success')
       })
       .catch((err) => {
         if (err instanceof AlreadyCheckedInTodayError) {
@@ -138,8 +165,6 @@ export function Success() {
     navigate('/', { replace: true })
   }
 
-  const busy = actingId != null
-  const canRedeem = promotions.length > 0 && !redeemedAny
 
   return (
     <div className="flex h-full flex-col items-center justify-center-safe overflow-y-auto bg-[#0b0b12] px-8 py-8 text-center text-white *:shrink-0">
@@ -156,7 +181,7 @@ export function Success() {
             <span className="text-7xl text-emerald-400">✓</span>
           </div>
           <h1 className="mt-8 text-4xl font-black tracking-wide">
-            {redeemedAny
+            {redeemed
               ? 'Reward redeemed — enjoy!'
               : name
                 ? `You're checked in, ${greetingName(name)}!`
@@ -168,20 +193,29 @@ export function Success() {
           {customer && (
             <PointsProgressCard
               customer={customer}
-              redeemToday={redeemedAny ? 'used' : 'available'}
-              rewardsBelow={redeemed != null || promotions.length > 0}
+              // Nothing more to take on this screen: a reward they could have
+              // used shows as saved for next time.
+              redeemToday={redeemFailed ? 'available' : 'used'}
+              rewardsBelow={redeemed != null}
             />
           )}
 
-          {/* Rewards to take now, offered against the post-check-in balance
-              (one per visit); after a redeem, the one taken, for the front desk. */}
-          <RewardList
-            promotions={redeemedAny ? [] : promotions}
-            redeemed={redeemed}
-            actingId={actingId}
-            error={redeemError}
-            onAct={(promo) => void onAct(promo)}
-          />
+          {/* The reward used on this payment, for the front desk. None are
+              offered here: the payment is already recorded. */}
+          {redeemed && <RedeemedReward promo={redeemed} />}
+
+          {redeemFailed && customer && (
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3 rounded-2xl bg-amber-500/15 px-5 py-3 text-lg text-amber-200">
+              <span>⚠ Your reward wasn't recorded — please tell our staff.</span>
+              <button
+                type="button"
+                onClick={() => void redeemReward(customer.id, true)}
+                className="rounded-xl bg-amber-400/20 px-4 py-2 font-semibold text-amber-100 hover:bg-amber-400/30"
+              >
+                Try again
+              </button>
+            </div>
+          )}
 
           {paymentFailed && (
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3 rounded-2xl bg-amber-500/15 px-5 py-3 text-lg text-amber-200">
@@ -189,22 +223,20 @@ export function Success() {
               <button
                 type="button"
                 onClick={savePayments}
-                disabled={recordPayments.isPending}
-                className="rounded-xl bg-amber-400/20 px-4 py-2 font-semibold text-amber-100 hover:bg-amber-400/30 disabled:opacity-50"
+                className="rounded-xl bg-amber-400/20 px-4 py-2 font-semibold text-amber-100 hover:bg-amber-400/30"
               >
-                {recordPayments.isPending ? 'Saving…' : 'Try again'}
+                Try again
               </button>
             </div>
           )}
 
           <div className="mt-8 flex flex-col items-center gap-3">
             <NextButton
-              variant={canRedeem ? 'ghost' : 'primary'}
               onClick={startOver}
-              disabled={busy}
+              disabled={redeeming}
               className="min-w-64"
             >
-              {canRedeem ? "No thanks, I'm done" : 'Done'}
+              Done
             </NextButton>
           </div>
         </>

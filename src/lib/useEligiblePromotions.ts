@@ -1,4 +1,4 @@
-import type { Customer } from '../types'
+import type { Customer, RewardType } from '../types'
 import { useActiveLoyaltyPrograms, useSettings } from './queries'
 import { shouldClaimDateWindow } from './birthday'
 import { formatReward } from './reward'
@@ -16,9 +16,14 @@ export interface Promotion {
   title: string
   // The reward value to highlight prominently (e.g. "15% off", "$10 off"). For
   // birthday rewards this is the tier-based percent, so it draws the eye without
-  // restating the tier. Optional — falls back to plain `detail` when absent.
-  highlight?: string
+  // restating the tier.
+  highlight: string
   detail: string
+  // The discount itself, to work out the amount to pay. For birthday rewards the
+  // value is the customer's tier percent, not the program's own value.
+  rewardType: RewardType
+  rewardValue: number
+  pointsCost: number // points it spends (0 for birthday / standing rewards)
   actionLabel: string
   // A small tier cue (e.g. "New" / "Regular" / "VIP") for tier-based rewards, so
   // the customer knows the discount reflects their standing. `tierNoteClass` is
@@ -32,15 +37,18 @@ export interface Promotion {
 //   - 'points'      — customer has enough points
 //   - 'date_window' — today is within the program's per-program window around the
 //                     customer's anchor date (birthday), not yet claimed this year
-//   - 'always'      — always eligible (standing promo / welcome offer)
-// Shared by the kiosk rewards UI so all surfaces stay consistent.
-export function useEligiblePromotions(customer: Customer | null): Promotion[] {
+//   - 'always'      — standing promo / welcome offer, not yet claimed this year
+// Shared by the kiosk and the admin refund form so all surfaces stay consistent.
+// `at` is the day to judge date rewards by: an admin using a reward on an earlier
+// visit passes that visit's date. Omit it for now.
+export function useEligiblePromotions(customer: Customer | null, at?: Date): Promotion[] {
   const { data: programs } = useActiveLoyaltyPrograms()
   const { data: settings } = useSettings()
 
   if (!customer) return []
 
   const promotions: Promotion[] = []
+  const day = at ?? new Date()
 
   // Birthday percents by tier — configured in app_settings, applied per-customer.
   const tierPercents = {
@@ -53,9 +61,6 @@ export function useEligiblePromotions(customer: Customer | null): Promotion[] {
     const reward = formatReward(p.rewardType, p.rewardValue)
 
     if (p.triggerType === 'date_window') {
-      // Per-program window; fall back to the global birthday defaults.
-      const before = p.windowBeforeDays ?? settings?.birthdayDaysBefore ?? 7
-      const after = p.windowAfterDays ?? settings?.birthdayDaysAfter ?? 7
       // Only 'birthday' anchor exists today; extend here when more are added.
       const anchorDate = p.dateAnchor === 'birthday' ? customer.birthday : null
       // Not on a customer's FIRST visit: a brand-new customer who enters a
@@ -68,9 +73,9 @@ export function useEligiblePromotions(customer: Customer | null): Promotion[] {
         shouldClaimDateWindow(
           anchorDate,
           customer.birthdayRedeemedYear,
-          new Date(),
-          before,
-          after,
+          day,
+          p.windowBeforeDays,
+          p.windowAfterDays,
         )
       if (eligible) {
         // Birthday discount is tier-based (New/Regular/VIP), not the program's
@@ -88,12 +93,17 @@ export function useEligiblePromotions(customer: Customer | null): Promotion[] {
           title: `🎂 ${p.name}`,
           highlight: `${pct}% off`,
           detail: 'Happy birthday! 🎉',
+          rewardType: 'percent',
+          rewardValue: pct,
+          pointsCost: 0,
           tierNote: tierName(tier),
           tierNoteClass: tierBadgeKiosk(tier).className,
           actionLabel: 'Claim',
         })
       }
     } else if (p.triggerType === 'always') {
+      // Same once-per-year guard as redeem_points, which would refuse it.
+      if (customer.birthdayRedeemedYear === day.getFullYear()) continue
       promotions.push({
         id: `program-${p.id}`,
         programId: p.id,
@@ -101,6 +111,9 @@ export function useEligiblePromotions(customer: Customer | null): Promotion[] {
         title: p.name,
         highlight: reward,
         detail: 'Standing offer',
+        rewardType: p.rewardType,
+        rewardValue: p.rewardValue,
+        pointsCost: 0,
         actionLabel: 'Claim',
       })
     } else if (p.pointsPerReward > 0 && customer.pointsBalance >= p.pointsPerReward) {
@@ -111,6 +124,9 @@ export function useEligiblePromotions(customer: Customer | null): Promotion[] {
         title: p.name,
         highlight: reward,
         detail: `Redeem ${p.pointsPerReward} points`,
+        rewardType: p.rewardType,
+        rewardValue: p.rewardValue,
+        pointsCost: p.pointsPerReward,
         actionLabel: 'Redeem',
       })
     }

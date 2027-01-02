@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { PaymentMethod } from '../../types'
+import type { PaymentMethod, RewardRefund } from '../../types'
 import { useBranches, useDeletePayment, useSavePayment } from '../../lib/queries'
 import {
   centsToInputValue,
@@ -9,11 +9,12 @@ import {
   parseAmountToCents,
 } from '../../lib/money'
 import { localDateFromInput, toDateInputValue } from '../../lib/day'
-import { METHOD_ICON_COLOR, METHOD_LABEL } from '../../lib/payment'
+import { activeRefund, METHOD_ICON_COLOR, METHOD_LABEL } from '../../lib/payment'
 import { Button } from '../../components/ui/Button'
 import { PaymentMethodIcon } from '../../components/PaymentMethodIcon'
 import { Select } from '../../components/ui/Select'
 import { TextInput } from '../../components/ui/TextInput'
+import { VisitRefunds } from './refundParts'
 
 // Shared admin pieces for payments: the method pill, the add / edit form, and
 // the two dialogs built on it (one payment; all payments of one visit).
@@ -126,9 +127,7 @@ function PaymentForm({
           ? {
               branchId: branchId === NO_BRANCH ? null : branchId,
               // Keep the original time unless the day itself was changed.
-              ...(parsedDay && day !== initialDay
-                ? { paidAt: paidAtForDay(parsedDay) }
-                : {}),
+              ...(parsedDay && day !== initialDay ? { paidAt: paidAtForDay(parsedDay) } : {}),
             }
           : payment
             ? {}
@@ -138,7 +137,8 @@ function PaymentForm({
       })
       onDone()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save the payment.')
+      // Not `instanceof Error`: a refusal from the database is a plain object.
+      setError((err as Error).message)
     }
   }
 
@@ -332,6 +332,7 @@ export function VisitPaymentsDialog({
   emptyText = 'No payment recorded for this visit yet.',
   payments,
   target,
+  refunds = [],
   withDateBranch = false,
   onClose,
 }: {
@@ -340,6 +341,9 @@ export function VisitPaymentsDialog({
   emptyText?: string
   payments: EditablePayment[]
   target?: NewPaymentTarget
+  // The visit's reward refunds. While one is in force the payments are locked:
+  // its amount was worked out from them.
+  refunds?: RewardRefund[]
   withDateBranch?: boolean
   onClose: () => void
 }) {
@@ -359,6 +363,7 @@ export function VisitPaymentsDialog({
     return () => clearTimeout(t)
   }, [notice])
   const editing = payments.find((p) => p.id === editingId)
+  const locked = activeRefund(refunds) != null
   const total = payments.reduce((sum, p) => sum + p.amountCents, 0)
 
   return (
@@ -369,10 +374,7 @@ export function VisitPaymentsDialog({
           {payments.map((p) => {
             const isEditing = editingId === p.id
             return (
-              <li
-                key={p.id}
-                className={'px-3 py-2.5 ' + (isEditing ? 'bg-brand-50' : 'bg-white')}
-              >
+              <li key={p.id} className={'px-3 py-2.5 ' + (isEditing ? 'bg-brand-50' : 'bg-white')}>
                 <div className="flex items-center gap-3">
                   <MethodPill method={p.method} />
                   <span className="font-semibold tabular-nums text-slate-900">
@@ -387,7 +389,7 @@ export function VisitPaymentsDialog({
                     </span>
                   )}
                   <div className="ml-auto flex shrink-0 items-center gap-1">
-                    {confirmingId === p.id ? (
+                    {locked ? null : confirmingId === p.id ? (
                       <>
                         <span className="mr-1 text-sm text-slate-600">Delete?</span>
                         <button
@@ -400,12 +402,14 @@ export function VisitPaymentsDialog({
                         <button
                           type="button"
                           onClick={() => {
-                            if (isEditing) setEditingId(null)
                             setConfirmingId(null)
                             del.mutate(p.id, { onSuccess: () => setNotice('Payment deleted') })
                           }}
                           disabled={del.isPending}
-                          className={rowButton + ' bg-red-600 text-white hover:bg-red-500 disabled:opacity-50'}
+                          className={
+                            rowButton +
+                            ' bg-red-600 text-white hover:bg-red-500 disabled:opacity-50'
+                          }
                         >
                           Yes, delete
                         </button>
@@ -475,7 +479,7 @@ export function VisitPaymentsDialog({
             onCancel={() => setEditingId(null)}
           />
         </div>
-      ) : !target ? null : addOpen ? (
+      ) : !target || locked ? null : addOpen ? (
         <div className="rounded-xl bg-slate-50 p-4">
           <h3 className="mb-3 font-semibold text-slate-900">Add a payment</h3>
           <PaymentForm
@@ -493,6 +497,23 @@ export function VisitPaymentsDialog({
           + Add a payment
         </Button>
       )}
+
+      {/* A reward the customer forgot to use before paying. */}
+      {target?.checkinId &&
+        target.customerId &&
+        target.paidAt &&
+        payments.length > 0 &&
+        !editing &&
+        !addOpen && (
+          <VisitRefunds
+            checkinId={target.checkinId}
+            customerId={target.customerId}
+            visitAt={target.paidAt}
+            payments={payments}
+            refunds={refunds}
+            onNotice={setNotice}
+          />
+        )}
     </Modal>
   )
 }

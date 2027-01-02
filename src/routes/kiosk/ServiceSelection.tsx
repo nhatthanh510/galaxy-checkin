@@ -13,7 +13,7 @@ import { useConfirmUnload } from './useConfirmUnload'
 
 // Step 3: service selection (optional — SKIP or NEXT). For a known customer this
 // is the first screen after phone entry, so we greet them. Rewards are offered
-// on the SUCCESS screen after check-in (so redeeming sees today's +1 point).
+// on the payment step, so the discount comes off the amount recorded.
 export function ServiceSelection() {
   const navigate = useNavigate()
   const flow = useKioskFlow()
@@ -39,9 +39,8 @@ export function ServiceSelection() {
   // Warn before a refresh/close would discard the in-progress flow.
   useConfirmUnload(Boolean(flow.phone))
 
-  // Next is the payment step (cash / card amount). The check-in itself happens
-  // on the success screen after it; rewards are offered there, against the
-  // post-check-in balance.
+  // Next is the payment step (rewards, then the cash / card amount). The check-in
+  // itself happens on the success screen after it.
   const goNext = () => navigate('/kiosk/payment')
 
   return (
