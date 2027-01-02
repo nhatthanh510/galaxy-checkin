@@ -1,21 +1,10 @@
-import { useState } from 'react'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { toDateInputValue } from '../../lib/day'
-import { db, rpcArgs, writesTo } from '../../test/fakeSupabase'
-import {
-  bigSpender,
-  birthdayProgram,
-  customerRow,
-  deferred,
-  program,
-  refund,
-  settingsRow,
-} from '../../test/fixtures'
+import { db, writesTo } from '../../test/fakeSupabase'
+import { deferred } from '../../test/fixtures'
 import { renderApp } from '../../test/render'
-import type { RewardRefund } from '../../types'
 import { VisitPaymentsDialog, type EditablePayment, type NewPaymentTarget } from './paymentParts'
-import { PaidLines, RefundPreview } from './refundParts'
 
 const cash: EditablePayment = {
   id: 'pay1',
@@ -35,15 +24,11 @@ const target: NewPaymentTarget = {
 
 beforeEach(() => {
   db.tables = {
-    customer: [customerRow({ points_balance: 10 })],
-    loyalty_program: [program(), bigSpender],
-    app_settings: [settingsRow],
     branch: [
       { id: 'b1', name: 'City', slug: 'city', active: true },
       { id: 'b2', name: 'Closed', slug: 'closed', active: false },
     ],
   }
-  db.rpcs.admin_refund_reward = { amount_cents: 950 }
 })
 
 function open(props: Partial<Parameters<typeof VisitPaymentsDialog>[0]> = {}) {
@@ -62,7 +47,6 @@ describe('payments of a visit', () => {
   it("adds one that counts on the visit's day, customer and branch", async () => {
     const { user, press } = open({ payments: [], target })
     expect(screen.getByText('No payment recorded for this visit yet.')).toBeVisible()
-    expect(screen.queryByRole('button', { name: /Use a reward/ })).toBeNull()
     await press('+ Add a payment')
     await press('Card')
     await user.type(amountBox(), '36')
@@ -230,191 +214,4 @@ describe('payments with no check-in', () => {
     expect(screen.getByText('Pick a date that is today or earlier.')).toBeVisible()
     expect(writesTo('payment')).toEqual([])
   })
-})
-
-describe('using a reward after paying', () => {
-  it('previews and records the refund on the selected check-in', async () => {
-    const { press } = open({ target })
-    await press(/Use a reward on this visit/)
-    expect(await screen.findByText('New total')).toBeVisible()
-    expect(screen.getByText('$36.00')).toBeVisible()
-    expect(screen.getByText('$9.50')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Cash' })).toHaveAttribute('aria-pressed', 'true')
-    await press('Card')
-    await press('Use reward')
-    expect(await status()).toHaveTextContent('Reward used — give back $9.50')
-    expect(rpcArgs('admin_refund_reward')[0]).toMatchObject({
-      p_checkin_id: 'v1',
-      p_program_id: 'p10',
-      p_method: 'card',
-      p_day_start: new Date(2026, 5, 15).toISOString(),
-    })
-    expect(writesTo('payment')).toEqual([])
-  })
-
-  it('still says how much to give back when the visit refreshes first', async () => {
-    function Dialog() {
-      const [refunds, setRefunds] = useState<RewardRefund[]>([])
-      db.rpcs.admin_refund_reward = () => {
-        setRefunds([refund()]) // takes the form away before the save settles
-        return new Promise((r) => setTimeout(() => r({ amount_cents: 950 }), 20))
-      }
-      return (
-        <VisitPaymentsDialog
-          subtitle=""
-          payments={[cash]}
-          refunds={refunds}
-          target={target}
-          onClose={() => {}}
-        />
-      )
-    }
-    const { user } = renderApp(<Dialog />)
-    await user.click(screen.getByRole('button', { name: /Use a reward/ }))
-    await user.click(await screen.findByRole('button', { name: 'Use reward' }))
-    expect(screen.queryByRole('button', { name: 'Use reward' })).toBeNull()
-    expect(await status()).toHaveTextContent('give back $9.50')
-  })
-
-  it('starts on the way most of a split was paid, off the whole total', async () => {
-    const { press } = open({
-      payments: [card, { ...card, id: 'x' }, { ...cash, amountCents: 550 }],
-      target,
-    })
-    await press(/Use a reward on this visit/)
-    expect(await screen.findByText('Give back')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Card' })).toHaveAttribute('aria-pressed', 'true')
-    expect(screen.getByText('$16.00')).toBeVisible() // 25.50 - 10 = 15.50
-  })
-
-  it('asks which one when there are several', async () => {
-    db.tables.customer = [customerRow({ points_balance: 25 })]
-    const { user, press } = open({ target })
-    await press(/Use a reward on this visit/)
-    const radios = await screen.findAllByRole('radio')
-    expect(screen.getByRole('button', { name: 'Use reward' })).toBeDisabled()
-    await user.click(radios[1])
-    expect(screen.getByText('$9.50')).toBeVisible() // 36.40 to pay, so $36
-    await press('Use reward')
-    await status()
-    expect(rpcArgs('admin_refund_reward')[0]).toMatchObject({ p_program_id: 'p20' })
-  })
-
-  it("judges a birthday by the visit's day", async () => {
-    db.tables.loyalty_program = [birthdayProgram]
-    db.tables.customer = [customerRow({ birthday: '2000-06-15', tier: 'vip' })]
-    const { press } = open({ target })
-    await press(/Use a reward on this visit/)
-    expect(await screen.findByText('20% off')).toBeVisible()
-    expect(screen.queryByText(/points/)).toBeNull()
-  })
-
-  it('says so when there is none, and can be closed', async () => {
-    db.tables.customer = [customerRow({ points_balance: 3 })]
-    const { press } = open({ target })
-    await press(/Use a reward on this visit/)
-    expect(await screen.findByText(/No reward available for/)).toHaveTextContent('(3 points)')
-    await press('Cancel')
-    expect(screen.queryByText(/No reward available for/)).toBeNull()
-  })
-
-  it('reports a customer that cannot be read', async () => {
-    db.tables.customer = new Error('offline')
-    const { press } = open({ target })
-    await press(/Use a reward on this visit/)
-    expect(await screen.findByText('offline')).toBeVisible()
-  })
-
-  it('cannot take nothing off', async () => {
-    db.tables.loyalty_program = [program({ reward_type: 'percent', reward_value: 1 })]
-    const { press } = open({ payments: [{ ...cash, amountCents: 1070 }], target })
-    await press(/Use a reward on this visit/)
-    expect(await screen.findByText('This reward takes nothing off this payment.')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Use reward' })).toBeDisabled()
-  })
-
-  it("shows the server's reason when it refuses", async () => {
-    const pending = deferred<Error>()
-    db.rpcs.admin_refund_reward = () => pending.promise
-    const { press } = open({ target })
-    await press(/Use a reward on this visit/)
-    await press('Use reward')
-    expect(await screen.findByRole('button', { name: 'Saving…' })).toBeDisabled()
-    pending.resolve(new Error('A reward was already used on this visit.'))
-    expect(await screen.findByText('A reward was already used on this visit.')).toBeVisible()
-  })
-})
-
-describe('a visit with a refund', () => {
-  it('locks the payments and can be undone after a second click', async () => {
-    function Dialog() {
-      const [refunds, setRefunds] = useState<RewardRefund[]>([refund()])
-      db.rpcs.admin_undo_reward_refund = () => {
-        setRefunds([refund({ undoneAt: '2026-06-15T06:00:00Z', undoneBy: 'boss@galaxy.local' })])
-        return {}
-      }
-      return (
-        <VisitPaymentsDialog
-          subtitle=""
-          payments={[cash]}
-          refunds={refunds}
-          target={target}
-          onClose={() => {}}
-        />
-      )
-    }
-    const { user } = renderApp(<Dialog />)
-    const press = (name: string) => user.click(screen.getByRole('button', { name }))
-    expect(screen.getByText(/New total \$36.00/)).toBeVisible()
-    expect(screen.getByText(/by admin@galaxy.local/)).toBeVisible()
-    for (const name of ['Edit', 'Delete', '+ Add a payment', /Use a reward/])
-      expect(screen.queryByRole('button', { name })).toBeNull()
-    await press('Undo')
-    await press('No')
-    expect(rpcArgs('admin_undo_reward_refund')).toEqual([])
-    await press('Undo')
-    await press('Yes, undo')
-    expect(await status()).toHaveTextContent('the customer has their reward back')
-    // Kept in the history, and everything is open again.
-    expect(screen.getByText(/Undone .* by boss@galaxy.local/)).toBeVisible()
-    for (const name of ['Edit', '+ Add a payment', /Use a reward/])
-      expect(screen.getByRole('button', { name })).toBeVisible()
-  })
-
-  it('reports a failed undo', async () => {
-    db.rpcs.admin_undo_reward_refund = new Error('offline')
-    const { press } = open({ refunds: [refund({ createdBy: null })], target })
-    await press('Undo')
-    await press('Yes, undo')
-    expect(await screen.findByText('offline')).toBeVisible()
-  })
-})
-
-describe('PaidLines', () => {
-  const part = { id: 'x', method: 'cash' as const, amountCents: 4550 }
-
-  it('shows the payment, the refund and the new total', () => {
-    const { container } = renderApp(<PaidLines payments={[part]} refunds={[refund()]} />)
-    expect(within(container).getByText('$45.50')).toBeVisible()
-    expect(container).toHaveTextContent('−$9.50')
-    expect(container).toHaveTextContent('= $36.00')
-  })
-
-  it('ignores an undone refund', () => {
-    const undone = refund({ undoneAt: '2026-06-15T06:00:00Z' })
-    const { container } = renderApp(<PaidLines payments={[part]} refunds={[undone]} />)
-    expect(container).not.toHaveTextContent('−')
-  })
-})
-
-it('previews a free visit', () => {
-  renderApp(
-    <RefundPreview
-      payments={[{ id: 'x', method: 'card', amountCents: 800 }]}
-      reward={{ type: 'fixed', value: 10 }}
-      method="card"
-      onMethod={() => {}}
-    />,
-  )
-  expect(screen.getByText('$0.00')).toBeVisible()
 })

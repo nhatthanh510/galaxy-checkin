@@ -16,10 +16,6 @@ export const exec = (sql: string) => void psql(sql)
 // Rows of a query, as objects.
 export const rows = <T = Record<string, unknown>>(query: string): T[] =>
   JSON.parse(psql(`select coalesce(json_agg(q), '[]') from (${query}) q`)) as T[]
-// The last line printed by a script, as JSON (for scripts that roll back).
-export const lastJson = <T>(script: string): T =>
-  JSON.parse(psql(script).split('\n').filter(Boolean).pop() ?? 'null') as T
-
 const quote = (v: unknown) =>
   v === null ? 'null' : typeof v === 'string' ? `'${v.replaceAll("'", "''")}'` : String(v)
 
@@ -34,7 +30,6 @@ export function insert(table: string, row: Record<string, unknown>): string {
 const MINE = `(select id from customer where name like 'E2E %' and phone like '0499990%')`
 export function cleanUp() {
   exec(`
-    delete from reward_refund where customer_id in ${MINE};
     delete from payment where customer_id in ${MINE};
     delete from customer where id in ${MINE};
     delete from loyalty_program where name like 'E2E %';
@@ -123,18 +118,4 @@ export const redeems = (c: TestCustomer) =>
   rows<{ amount: number; reason: string }>(
     `select amount, reason from loyalty_transaction where customer_id = '${c.id}'
      and (reason like 'Redeemed: %' or reason like 'Reward: %')`,
-  )
-export const refunds = (c: TestCustomer) =>
-  rows<{
-    checkin_id: string
-    method: string
-    amount_cents: number
-    paid_at: string
-    undone: boolean
-    by: string | null
-  }>(
-    `select r.checkin_id, r.method, r.amount_cents, r.paid_at, r.undone_at is not null as undone,
-            p.email as by
-     from reward_refund r left join profile p on p.id = r.created_by
-     where r.customer_id = '${c.id}' order by r.created_at`,
   )

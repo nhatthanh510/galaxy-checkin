@@ -34,10 +34,7 @@ export interface FlowContextValue extends FlowState {
   setConsent: (consent: boolean) => void
   setCustomer: (customer: Customer | null) => void
   toggleService: (serviceId: string) => void
-  // Replace the whole list (the one-tap path: a single amount, cash or card).
   setPayments: (payments: PaymentEntry[]) => void
-  addPayment: (payment: PaymentEntry) => void
-  removePayment: (index: number) => void
   // Updater allowed, for the same reason as setPhone.
   setPriceCents: (cents: number | ((current: number) => number)) => void
   setReward: (reward: Promotion | null) => void

@@ -1,7 +1,7 @@
 import { act, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { db, rpcArgs, writesTo } from '../../test/fakeSupabase'
-import { customerRow, program, refundRow } from '../../test/fixtures'
+import { customerRow, program } from '../../test/fixtures'
 import { renderQuery } from '../../test/render'
 import type { CustomerRow, LoyaltyProgramRow } from '../../types'
 import { localDayRangeISO } from '../day'
@@ -10,7 +10,6 @@ import {
   mapCustomer,
   mapLoyaltyProgram,
   mapPayment,
-  mapRefunds,
   mapService,
   mapServiceGroup,
   mapSmsTemplate,
@@ -24,7 +23,6 @@ import { useCustomerLookup, useTodayStatus, useTodayStatusCheck } from './useCus
 import { usePaymentsInRange, useRecordCheckinPayments, useSavePayment } from './usePayments'
 import { useRedeemPoints } from './useRedeemPoints'
 import { useReport, type ReportBranch } from './useReport'
-import { useRefundReward, useRefundsInRange, useUndoRefund } from './useRewardRefunds'
 
 // Runs one mutation and returns what it resolved to (or rejects).
 async function run<I, O>(hook: () => { mutateAsync: (input: I) => Promise<O> }, input: I) {
@@ -113,22 +111,6 @@ describe('mappers', () => {
       mapPayment({ ...row, customer: { name: 'Linh' }, branch: { name: 'City' }, note: 'tip' }),
     ).toMatchObject({ customerName: 'Linh', branchName: 'City', note: 'tip' })
   })
-
-  it('lists refunds newest first, with who made and undid them', () => {
-    expect(mapRefunds(null)).toEqual([])
-    const refunds = mapRefunds([
-      refundRow({
-        id: 'old',
-        creator: null,
-        undone_at: '2026-06-15T05:30:00Z',
-        undoer: { email: 'boss@galaxy.local' },
-      }),
-      refundRow({ id: 'new', created_at: '2026-06-15T06:00:00Z' }),
-    ])
-    expect(refunds.map((r) => r.id)).toEqual(['new', 'old'])
-    expect(refunds[0]).toMatchObject({ createdBy: 'admin@galaxy.local', undoneBy: null })
-    expect(refunds[1]).toMatchObject({ createdBy: null, undoneBy: 'boss@galaxy.local' })
-  })
 })
 
 describe('payments', () => {
@@ -158,18 +140,10 @@ describe('payments', () => {
     expect(filter('payment', 'lt')).toEqual([['lt', 'paid_at', localDayRangeISO(to).end]])
   })
 
-  it('reads only refunds in force', async () => {
-    db.tables.reward_refund = paged
-    expect(await load(() => useRefundsInRange(from, to))).toHaveLength(1003)
-    expect(filter('reward_refund', 'is')).toEqual([['is', 'undone_at', null]])
-  })
-
   it('reports a failed read', async () => {
-    db.tables = { payment: new Error('offline'), reward_refund: new Error('offline') }
-    const a = renderQuery(() => usePaymentsInRange(from, to))
-    const b = renderQuery(() => useRefundsInRange(from, to))
-    await waitFor(() => expect(a.result.current.error?.message).toBe('offline'))
-    await waitFor(() => expect(b.result.current.error?.message).toBe('offline'))
+    db.tables.payment = new Error('offline')
+    const { result } = renderQuery(() => usePaymentsInRange(from, to))
+    await waitFor(() => expect(result.current.error?.message).toBe('offline'))
   })
 
   it('adds a payment with only what was given', async () => {
@@ -204,47 +178,6 @@ describe('payments', () => {
     ])
     db.rpcs.record_checkin_payments = new Error('offline')
     await expect(run(useRecordCheckinPayments, input)).rejects.toThrow('offline')
-  })
-})
-
-describe('refunds', () => {
-  it("sends the visit's own local day, not today's", async () => {
-    db.rpcs.admin_refund_reward = { amount_cents: 950 }
-    const visitAt = new Date(2026, 2, 3, 23, 30).toISOString()
-    const cents = await run(useRefundReward, {
-      checkinId: 'v1',
-      visitAt,
-      programId: 'p10',
-      method: 'card',
-    })
-    expect(cents).toBe(950)
-    expect(rpcArgs('admin_refund_reward')).toEqual([
-      {
-        p_checkin_id: 'v1',
-        p_program_id: 'p10',
-        p_method: 'card',
-        p_day_start: new Date(2026, 2, 3).toISOString(),
-        p_day_end: new Date(2026, 2, 4).toISOString(),
-      },
-    ])
-  })
-
-  // The customer form copies the points once, so an old cached copy must go.
-  it('drops a cached customer after a refund and after an undo', async () => {
-    db.rpcs.admin_refund_reward = { amount_cents: 950 }
-    const undo = renderQuery(useUndoRefund)
-    undo.client.setQueryData(['customer', 'c1'], { old: true })
-    await act(() => undo.result.current.mutateAsync('r1'))
-    expect(undo.client.getQueryData(['customer', 'c1'])).toBeUndefined()
-    expect(rpcArgs('admin_undo_reward_refund')).toEqual([{ p_refund_id: 'r1' }])
-  })
-
-  it('rejects when the server refuses', async () => {
-    db.rpcs.admin_refund_reward = new Error('A reward was already used on this visit.')
-    db.rpcs.admin_undo_reward_refund = new Error('Only an admin can undo a refund.')
-    const input = { checkinId: 'v', visitAt: '2026-06-15T00:00:00Z', programId: 'p' }
-    await expect(run(useRefundReward, { ...input, method: 'cash' })).rejects.toThrow('already used')
-    await expect(run(useUndoRefund, 'r1')).rejects.toThrow('Only an admin')
   })
 })
 
@@ -369,7 +302,6 @@ describe('customer detail', () => {
     checkin_service: [{ service: { name: 'Gel' } }, { service: null }],
     branch: { name: 'City' },
     payment: [{ id: 'x', method: 'cash', amount_cents: 4550 }],
-    reward_refund: [refundRow()],
   }
   const bare = {
     ...checkin,
@@ -377,10 +309,9 @@ describe('customer detail', () => {
     checkin_service: null,
     branch: null,
     payment: null,
-    reward_refund: null,
   }
 
-  it('reads the visits with payments and refunds', async () => {
+  it('reads the visits with their payments', async () => {
     const move = { id: 't1', customer_id: 'c1', checkin_id: 'v1', amount: 1, reason: 'Check-in' }
     db.tables = {
       customer: [customerRow()],
@@ -395,13 +326,11 @@ describe('customer detail', () => {
       serviceNames: ['Gel'],
       branchName: 'City',
       payments: [{ id: 'x', method: 'cash', amountCents: 4550 }],
-      refunds: [{ id: 'r1', amountCents: 950 }],
     })
     expect(data.checkins[1]).toMatchObject({
       serviceNames: [],
       branchName: null,
       payments: [],
-      refunds: [],
     })
   })
 
@@ -462,7 +391,6 @@ describe('check-ins list', () => {
     branch: null,
     checkin_service: null,
     payment: null,
-    reward_refund: null,
   }
 
   it('copes with a visit whose details are gone', async () => {
@@ -476,7 +404,6 @@ describe('check-ins list', () => {
       branchName: null,
       serviceNames: [],
       payments: [],
-      refunds: [],
     })
     expect(filter('checkin', 'gte')).toEqual([
       ['gte', 'created_at', localDayRangeISO(ago(3)).start],
@@ -520,7 +447,6 @@ describe('report', () => {
     customer_id: 'c1',
     reason,
     created_at: day(15),
-    checkin: null,
     ...over,
   })
 
@@ -541,13 +467,10 @@ describe('report', () => {
       ],
       loyalty_transaction: [
         tx('Redeemed: 10 Point'),
-        tx('Redeemed: 10 Point', { customer_id: 'c9', checkin: { branch_id: 'b2' } }),
-        tx('Redeemed: 10 Point', { customer_id: 'c8', checkin: { branch_id: 'b1' } }),
-        tx('Redeemed: 10 Point', { customer_id: 'c8', checkin: { branch_id: null } }),
+        tx('Redeemed: 10 Point', { customer_id: 'c8' }),
         tx('Reward: Welcome'),
         tx('Reward: Removed program'),
         tx('Birthday discount claimed'),
-        tx('Undone: Redeemed: 10 Point'),
         tx('Check-in'),
       ],
       loyalty_program: [
@@ -573,8 +496,8 @@ describe('report', () => {
       newCustomers: 2,
       returningCustomers: 1,
       checkinsWithServices: 2,
-      rewardsTotal: 7,
-      rewardDollars: 40,
+      rewardsTotal: 5,
+      rewardDollars: 20,
     })
     expect(d.daily.map((x) => x.count)).toEqual([1, 2])
     expect(d.services.map((s) => [s.name, s.count])).toEqual([
@@ -588,18 +511,14 @@ describe('report', () => {
     expect([d.heatmap[0][12], d.arrivalHeatmap[0][11]]).toEqual([1, 1])
   })
 
-  it('does not count an undone refund as a reward', async () => {
-    expect(count(await report(null), '10 Point')).toBe(4)
-  })
-
-  it("counts a refunded reward at its visit's branch", async () => {
-    // c1's kiosk redeem (checked in at b1 that day) + the one tied to a b1 visit.
-    expect(count(await report('b1'), '10 Point')).toBe(2)
+  it('counts a redeem where the customer checked in that day', async () => {
+    expect(count(await report('b1'), '10 Point')).toBe(1) // c8 had no visit there
     expect(filter('checkin', 'eq')).toContainEqual(['eq', 'branch_id', 'b1'])
+    expect(count(await report(null), '10 Point')).toBe(2)
   })
 
   it('filters on visits with no branch', async () => {
-    expect(count(await report(UNASSIGNED_BRANCH), '10 Point')).toBe(2)
+    await report(UNASSIGNED_BRANCH)
     expect(filter('checkin', 'is')).toEqual([['is', 'branch_id', null]])
   })
 

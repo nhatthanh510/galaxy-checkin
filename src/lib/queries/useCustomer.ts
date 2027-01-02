@@ -8,10 +8,9 @@ import type {
   LoyaltyTransaction,
   LoyaltyTransactionRow,
   PaymentMethod,
-  RewardRefundRow,
 } from '../../types'
 import { getSupabase } from '../supabase'
-import { mapCustomer, mapLoyaltyTransaction, mapRefunds, REFUND_SELECT } from './mappers'
+import { mapCustomer, mapLoyaltyTransaction } from './mappers'
 import { customersKey } from './useCustomers'
 import { tierChangesKey } from './useTierChanges'
 
@@ -29,7 +28,6 @@ interface CheckinJoinRow {
   checkin_service: { service: { name: string } | null }[]
   branch: { name: string } | null
   payment: { id: string; method: PaymentMethod; amount_cents: number }[] | null
-  reward_refund: RewardRefundRow[] | null
 }
 
 // Admin: fetch a customer with their visit history (services resolved) and
@@ -48,7 +46,7 @@ export function useCustomer(id: string | undefined) {
           supabase
             .from('checkin')
             .select(
-              `id, status, created_at, checkin_service(service:service_id(name)), branch:branch_id(name), payment(id, method, amount_cents), ${REFUND_SELECT}`,
+              'id, status, created_at, checkin_service(service:service_id(name)), branch:branch_id(name), payment(id, method, amount_cents)',
             )
             .eq('customer_id', id)
             .order('created_at', { ascending: false }),
@@ -75,7 +73,6 @@ export function useCustomer(id: string | undefined) {
           method: p.method,
           amountCents: p.amount_cents,
         })),
-        refunds: mapRefunds(r.reward_refund),
       }))
 
       return {

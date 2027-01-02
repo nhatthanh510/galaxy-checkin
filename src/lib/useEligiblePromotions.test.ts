@@ -1,5 +1,5 @@
 import { waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Customer, LoyaltyProgramRow } from '../types'
 import { db } from '../test/fakeSupabase'
 import {
@@ -13,14 +13,16 @@ import {
 import { renderQuery } from '../test/render'
 import { useEligiblePromotions } from './useEligiblePromotions'
 
-const DAY = new Date(2026, 5, 15)
+// The birthday window and the once-a-year rule go by today's date.
+beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 5, 15) }))
+afterEach(() => void vi.useRealTimers())
 
 async function offers(who: Customer | null, programs: LoyaltyProgramRow[], settings = true) {
   db.tables = {
     loyalty_program: programs,
     app_settings: settings ? [settingsRow] : new Error('no'),
   }
-  const { result, client } = renderQuery(() => useEligiblePromotions(who, DAY))
+  const { result, client } = renderQuery(() => useEligiblePromotions(who))
   await waitFor(() => expect(client.isFetching()).toBe(0))
   return result.current
 }

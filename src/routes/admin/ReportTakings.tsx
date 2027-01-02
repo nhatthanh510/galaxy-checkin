@@ -1,32 +1,21 @@
 import { useMemo, useState } from 'react'
-import { UNASSIGNED_BRANCH, usePaymentsInRange, useRefundsInRange } from '../../lib/queries'
+import { UNASSIGNED_BRANCH, usePaymentsInRange } from '../../lib/queries'
 import type { ReportBranch, ReportRange } from '../../lib/queries'
-import type { Payment, PaymentMethod } from '../../types'
+import type { Payment } from '../../types'
 import { toDateInputValue } from '../../lib/day'
 import { formatMoneyCents } from '../../lib/money'
 import { Empty, ReportCard } from './reportParts'
 import { VisitPaymentsDialog } from './paymentParts'
-import { sumCents } from '../../lib/payment'
 
 interface Totals {
   cash: number
   card: number
 }
-type Money = { method: PaymentMethod; amountCents: number }
-// Payments less the reward refunds, each by its own method.
-const sumOf = (list: Money[], refunds: Money[]): Totals => {
+const sumOf = (list: Payment[]): Totals => {
   const t = { cash: 0, card: 0 }
   for (const p of list) t[p.method] += p.amountCents
-  for (const r of refunds) t[r.method] -= r.amountCents
   return t
 }
-
-const inBranch = <T extends { branchId: string | null }>(list: T[], branch: ReportBranch) =>
-  !branch
-    ? list
-    : list.filter((p) =>
-        branch === UNASSIGNED_BRANCH ? p.branchId == null : p.branchId === branch,
-      )
 
 // The Report's "Takings" section: cash, card and total taken in the period
 // (following the report's period + branch filters), and one line per day when
@@ -50,21 +39,17 @@ export function ReportTakings({
     d.setDate(d.getDate() - 1)
     return d
   }, [range.end])
-  const paymentsQuery = usePaymentsInRange(range.start, lastDay)
-  const refundsQuery = useRefundsInRange(range.start, lastDay)
-  const isLoading = paymentsQuery.isLoading || refundsQuery.isLoading
-  const error = paymentsQuery.error ?? refundsQuery.error
+  const { data, isLoading, error } = usePaymentsInRange(range.start, lastDay)
   const [managing, setManaging] = useState(false)
 
   const payments = useMemo(() => {
-    return inBranch(paymentsQuery.data ?? [], branch)
-  }, [paymentsQuery.data, branch])
-  const refunds = useMemo(
-    () => inBranch(refundsQuery.data ?? [], branch),
-    [refundsQuery.data, branch],
-  )
+    const list = data ?? []
+    if (branch === UNASSIGNED_BRANCH) return list.filter((p) => p.branchId == null)
+    if (branch) return list.filter((p) => p.branchId === branch)
+    return list
+  }, [data, branch])
 
-  const totals = useMemo(() => sumOf(payments, refunds), [payments, refunds])
+  const totals = useMemo(() => sumOf(payments), [payments])
   const noCheckin = useMemo(() => payments.filter((p) => p.checkinId == null), [payments])
 
   // One line per local day that has takings, newest first.
@@ -76,19 +61,10 @@ export function ReportTakings({
       if (list) list.push(p)
       else map.set(key, [p])
     }
-    const refundsByDay = new Map<string, Money[]>()
-    for (const r of refunds) {
-      const key = toDateInputValue(new Date(r.paidAt))
-      refundsByDay.set(key, [...(refundsByDay.get(key) ?? []), r])
-      // A payment moved to another day must not hide its visit's refund.
-      if (!map.has(key)) map.set(key, [])
-    }
-    return Array.from(map, ([day, list]) => ({
-      day,
-      count: list.length,
-      ...sumOf(list, refundsByDay.get(day) ?? []),
-    })).sort((a, b) => (a.day < b.day ? 1 : -1))
-  }, [payments, refunds])
+    return Array.from(map, ([day, list]) => ({ day, count: list.length, ...sumOf(list) })).sort(
+      (a, b) => (a.day < b.day ? 1 : -1),
+    )
+  }, [payments])
 
   const multiDay = toDateInputValue(range.start) !== toDateInputValue(lastDay)
 
@@ -108,17 +84,6 @@ export function ReportTakings({
             <Figure label="Card" cents={totals.card} dot="bg-sky-500" />
             <Figure label="Total" cents={totals.cash + totals.card} dot="bg-brand-500" strong />
           </div>
-
-          {refunds.length > 0 && (
-            <p className="mt-3 text-sm text-slate-600">
-              After{' '}
-              <span className="font-semibold text-red-600">
-                −{formatMoneyCents(sumCents(refunds))}
-              </span>{' '}
-              given back for {refunds.length} {refunds.length === 1 ? 'reward' : 'rewards'} used
-              after paying.
-            </p>
-          )}
 
           {payments.length === 0 && <Empty>No payments recorded in this period.</Empty>}
 
@@ -147,9 +112,7 @@ export function ReportTakings({
                           {formatDay(d.day)}
                         </button>
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums text-slate-500">
-                        {d.count}
-                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-500">{d.count}</td>
                       <td className="px-3 py-2 text-right tabular-nums text-slate-700">
                         {formatMoneyCents(d.cash)}
                       </td>

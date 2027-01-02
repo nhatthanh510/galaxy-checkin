@@ -112,7 +112,7 @@ describe('the flow', () => {
       flow.setCustomer(customer())
       flow.setPriceCents(4550)
       flow.setReward(promo())
-      flow.addPayment({ method: 'cash', amountCents: 3600 })
+      flow.setPayments([{ method: 'cash', amountCents: 3600 }])
     })
 
   it('keeps the payment when the same customer is refreshed', () => {

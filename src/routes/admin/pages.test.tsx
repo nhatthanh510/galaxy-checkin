@@ -10,8 +10,6 @@ import {
   customerRow,
   deferred,
   program,
-  refund,
-  refundRow,
   settingsRow,
   visit,
 } from '../../test/fixtures'
@@ -33,91 +31,38 @@ beforeEach(() => {
     app_settings: [settingsRow],
     branch: branches,
   }
-  db.rpcs.admin_refund_reward = { amount_cents: 950 }
 })
 
 describe('customer profile', () => {
-  const start = (over: Partial<Customer> = {}, checkins = [visit()]) => {
+  const start = (over: Partial<Customer> = {}) => {
     const view = renderApp(
-      <ProfileForm
-        customer={customer({ pointsBalance: 12, lifetimePoints: 12, ...over })}
-        checkins={checkins}
-      />,
+      <ProfileForm customer={customer({ pointsBalance: 12, lifetimePoints: 12, ...over })} />,
     )
     const press = async (name: string | RegExp) =>
       view.user.click(await screen.findByRole('button', { name }))
     return { ...view, press }
   }
   const dialog = () => within(screen.getByRole('dialog'))
-  const picker = () => dialog().getByRole('button', { name: 'Check-in to take the reward off' })
+  const redeemed = [
+    { points_balance: 2, redeemed_points: 10, reward_type: 'fixed', reward_value: 10 },
+  ]
 
   describe('redeem', () => {
-    it("starts on today's paid visit and refunds it", async () => {
+    it('only spends the points, leaving payments alone', async () => {
+      db.rpcs.redeem_points = redeemed
       const { user, press } = start()
       await press('Redeem 10 Point')
-      expect(picker()).toHaveTextContent('$45.50')
-      expect(dialog().getByText('$36.00')).toBeVisible()
-      expect(screen.queryByText(/can't be undone/)).toBeNull()
-      await user.click(dialog().getByRole('button', { name: 'Card' }))
-      await user.click(dialog().getByRole('button', { name: 'Redeem' }))
-      expect(await screen.findByText(/Give back \$9.50 on the card. New balance: 2./)).toBeVisible()
-      expect(rpcArgs('admin_refund_reward')[0]).toMatchObject({
-        p_checkin_id: 'v1',
-        p_method: 'card',
-      })
-      expect(rpcArgs('redeem_points')).toEqual([])
-      expect(screen.getByText('(2 pts)')).toBeVisible()
-    })
-
-    it('only spends the points when no check-in is chosen', async () => {
-      db.rpcs.redeem_points = [
-        { points_balance: 2, redeemed_points: 10, reward_type: 'fixed', reward_value: 10 },
-      ]
-      const { user, press } = start()
-      await press('Redeem 10 Point')
-      await user.click(picker())
-      await user.click(screen.getByRole('option', { name: /don't change a payment/ }))
-      expect(dialog().queryByText('New total')).toBeNull()
       expect(dialog().getByText(/can't be undone/)).toBeVisible()
       await user.click(dialog().getByRole('button', { name: 'Redeem' }))
       expect(await screen.findByText(/for \$10 off. New balance: 2./)).toBeVisible()
-      expect(rpcArgs('admin_refund_reward')).toEqual([])
+      expect(screen.getByText('(2 pts)')).toBeVisible()
+      expect(rpcArgs('redeem_points')).toEqual([{ p_customer_id: 'c1', p_program_id: 'p10' }])
+      expect(writesTo('payment')).toEqual([])
     })
 
-    it('can pick an older visit, and starts on how that one was paid', async () => {
-      const old = visit({
-        id: 'old',
-        createdAt: new Date(2026, 2, 3, 14).toISOString(),
-        payments: [{ id: 'x', method: 'card', amountCents: 2100 }],
-      })
-      const { user, press } = start({}, [old])
-      await press('Redeem 10 Point')
-      expect(picker()).toHaveTextContent('None')
-      await user.click(picker())
-      await user.click(screen.getByRole('option', { name: /\$21.00/ }))
-      expect(dialog().getByRole('button', { name: 'Card' })).toHaveAttribute('aria-pressed', 'true')
-      await user.click(dialog().getByRole('button', { name: 'Redeem' }))
-      await screen.findByText(/on the card/)
-      expect(rpcArgs('admin_refund_reward')[0]).toMatchObject({
-        p_checkin_id: 'old',
-        p_day_start: new Date(2026, 2, 3).toISOString(),
-      })
-    })
-
-    it('does not offer unpaid, cancelled or already refunded visits', async () => {
-      const { press } = start({}, [
-        visit({ id: 'a', payments: [] }),
-        visit({ id: 'b', status: 'cancelled' }),
-        visit({ id: 'c', refunds: [refund()] }),
-      ])
-      await press('Redeem 10 Point')
-      expect(dialog().queryByText('Take it off a check-in')).toBeNull()
-    })
-
-    it.each([true, false])('keeps the dialog open on failure (visit: %s)', async (paid) => {
-      db.rpcs.admin_refund_reward = new Error('refused')
+    it('keeps the dialog open on failure', async () => {
       db.rpcs.redeem_points = new Error('refused')
-      const { user, press } = start({}, paid ? [visit()] : [])
+      const { user, press } = start()
       await press('Redeem 10 Point')
       await user.click(dialog().getByRole('button', { name: 'Redeem' }))
       expect(await dialog().findByText('refused')).toBeVisible()
@@ -128,13 +73,11 @@ describe('customer profile', () => {
     it('cannot be pressed twice while redeeming', async () => {
       const pending = deferred<unknown>()
       db.rpcs.redeem_points = () => pending.promise
-      const { user, press } = start({}, [])
+      const { user, press } = start()
       await press('Redeem 10 Point')
       await user.click(dialog().getByRole('button', { name: 'Redeem' }))
       expect(await screen.findByRole('button', { name: 'Redeeming…' })).toBeDisabled()
-      pending.resolve([
-        { points_balance: 2, redeemed_points: 10, reward_type: 'fixed', reward_value: 10 },
-      ])
+      pending.resolve(redeemed)
       expect(await screen.findByText(/New balance: 2./)).toBeVisible()
       expect(rpcArgs('redeem_points')).toHaveLength(1)
     })
@@ -151,20 +94,9 @@ describe('customer profile', () => {
   describe('birthday', () => {
     const born = { birthday: birthdayToday() }
 
-    it("takes the tier's percent off a visit", async () => {
-      const { user, press } = start({ ...born, tier: 'vip' })
-      await press(/Mark birthday discount used/)
-      expect(dialog().getByText('$36.00')).toBeVisible() // 45.50 less 20% = 36.40
-      await user.click(dialog().getByRole('button', { name: 'Mark as used' }))
-      expect(await screen.findByText(/marked as used .* Give back \$9.50 in cash\./)).toBeVisible()
-      expect(rpcArgs('admin_refund_reward')[0]).toMatchObject({ p_program_id: 'pb' })
-      expect(rpcArgs('claim_birthday')).toEqual([])
-      expect(screen.queryByRole('button', { name: /Mark birthday/ })).toBeNull()
-    })
-
     it('warns on a first visit, and can just be claimed', async () => {
       db.rpcs.claim_birthday = 2026
-      const { user, press } = start({ ...born, visitCount: 1 }, [])
+      const { user, press } = start({ ...born, visitCount: 1 })
       expect(await screen.findByText(/This is the customer's first visit/)).toBeVisible()
       await press(/Mark birthday discount used/)
       await user.click(dialog().getByRole('button', { name: 'Cancel' }))
@@ -172,11 +104,12 @@ describe('customer profile', () => {
       await user.click(dialog().getByRole('button', { name: 'Claim anyway' }))
       expect(await screen.findByText(/marked as used/)).toBeVisible()
       expect(rpcArgs('claim_birthday')).toEqual([{ p_customer_id: 'c1' }])
+      expect(screen.queryByRole('button', { name: /Mark birthday/ })).toBeNull()
     })
 
     it('keeps the dialog open when the claim fails', async () => {
       db.rpcs.claim_birthday = new Error('refused')
-      const { user, press } = start(born, [])
+      const { user, press } = start(born)
       await press(/Mark birthday discount used/)
       await user.click(dialog().getByRole('button', { name: 'Mark as used' }))
       expect(await dialog().findByText('refused')).toBeVisible()
@@ -185,19 +118,12 @@ describe('customer profile', () => {
     it('cannot be pressed twice while claiming', async () => {
       const pending = deferred<number>()
       db.rpcs.claim_birthday = () => pending.promise
-      const { user, press } = start(born, [])
+      const { user, press } = start(born)
       await press(/Mark birthday discount used/)
       await user.click(dialog().getByRole('button', { name: 'Mark as used' }))
       expect(await screen.findByRole('button', { name: 'Marking…' })).toBeDisabled()
       pending.resolve(2026)
       expect(await screen.findByText(/marked as used/)).toBeVisible()
-    })
-
-    it('has no visit to pick without a birthday program', async () => {
-      db.tables.loyalty_program = []
-      const { press } = start(born)
-      await press(/Mark birthday discount used/)
-      expect(dialog().queryByText('Take it off a check-in')).toBeNull()
     })
   })
 
@@ -258,15 +184,16 @@ describe('customer profile', () => {
   it('clears its messages after a while', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     db.rpcs.admin_update_customer = customerRow()
+    db.rpcs.redeem_points = redeemed
     start()
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Mai' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await screen.findByText(/profile updated/)
     fireEvent.click(await screen.findByRole('button', { name: 'Redeem 10 Point' }))
     fireEvent.click(dialog().getByRole('button', { name: 'Redeem' }))
-    await screen.findByText(/Give back/)
-    await vi.advanceTimersByTimeAsync(10_500)
-    await waitFor(() => expect(screen.queryByText(/Give back|profile updated/)).toBeNull())
+    await screen.findByText(/New balance/)
+    await vi.advanceTimersByTimeAsync(4100)
+    await waitFor(() => expect(screen.queryByText(/New balance|profile updated/)).toBeNull())
   })
 })
 
@@ -307,17 +234,17 @@ describe('customer page', () => {
     expect(screen.queryByText('Danger zone')).toBeNull()
   })
 
-  it('lists visits with what was paid and refunded', () => {
+  it('lists visits with what was paid', () => {
     renderApp(
       <VisitHistory
         checkins={[
-          visit({ refunds: [refund()], branchName: 'City', serviceNames: ['Gel', 'Wax'] }),
+          visit({ branchName: 'City', serviceNames: ['Gel', 'Wax'] }),
           visit({ id: 'v2', payments: [] }),
         ]}
       />,
     )
-    const [, refunded, unpaid] = screen.getAllByRole('row')
-    expect(refunded).toHaveTextContent(/City.*Gel, Wax.*\$45.50.*−\$9.50.*= \$36.00/)
+    const [, paid, unpaid] = screen.getAllByRole('row')
+    expect(paid).toHaveTextContent(/City.*Gel, Wax.*\$45.50/)
     expect(unpaid).not.toHaveTextContent('$')
   })
 
@@ -351,27 +278,26 @@ describe('check-ins page', () => {
     branch: { id: 'b1', name: 'City' },
     checkin_service: [{ service: { name: 'Wax' } }, { service: { name: 'Gel' } }],
     payment: [{ id: `p${id}`, method: 'cash', amount_cents: 4550, note: null }],
-    reward_refund: [],
     ...over,
   })
   const start = async () => {
     const view = renderApp(<DailyCheckins />)
-    await screen.findByText(/Showing/)
+    await screen.findByText(/^\d+ visits?$/) // beside the title, once loaded
     const press = async (name: string | RegExp) =>
       view.user.click(await screen.findByRole('button', { name }))
     return { ...view, press }
   }
 
-  it('shows what was paid and given back, and opens the visit', async () => {
+  it('shows what was paid, and opens the visit', async () => {
     db.tables.checkin = [
-      row('1', { reward_refund: [refundRow()] }),
+      row('1'),
       row('2', { payment: [], branch: null, checkin_service: [], created_at: daysAgo(1) }),
       row('3', { customer_id: null, customer: null, created_at: daysAgo(2) }),
       row('4', { created_at: '2020-03-04T02:00:00Z' }),
     ]
     const { press } = await start()
     const paid = screen.getAllByTitle('Edit payments')[0]
-    expect(paid).toHaveTextContent(/\$45.50.*−\$9.50= \$36.00/)
+    expect(paid).toHaveTextContent('$45.50')
     for (const day of ['Today', 'Yesterday']) expect(screen.getAllByText(day)[0]).toBeVisible()
     expect(screen.getByText(/2020/)).toBeVisible()
     expect(screen.getByText('Unknown')).toBeVisible()
@@ -410,31 +336,16 @@ describe('check-ins page', () => {
     await user.clear(search)
     await user.type(search, '0003')
     expect(shown()).toEqual(['Person 3'])
-    const branch = async (name: RegExp) => {
-      await press('Filter by branch')
-      await user.click(screen.getByRole('option', { name }))
-    }
-    await branch(/City/)
+    expect(screen.getByText('1 visit')).toBeVisible()
+    await user.type(search, '9')
     expect(screen.getByText('No check-ins match your filters in this range.')).toBeVisible()
-    await press(/Search: "0003"/)
-    expect(shown()).toEqual(['Person 1'])
-    await branch(/Unassigned/)
-    expect(shown()).toEqual(['Person 2'])
-    await press(/Branch: Unassigned/)
+    await press(/Search: "00039"/)
+    expect(shown()).toHaveLength(3) // every branch together
+    expect(screen.getByText('3 visits')).toBeVisible()
     await user.type(search, '1')
     await press('7 days')
     await press('Clear all')
     expect(shown()).toHaveLength(3)
-  })
-
-  it('still names the filter when its branch has been deleted', async () => {
-    db.tables.checkin = [row('1')]
-    const { user, press, client } = await start()
-    await press('Filter by branch')
-    await user.click(screen.getByRole('option', { name: /City/ }))
-    db.tables.branch = [branches[1]]
-    await client.invalidateQueries()
-    expect(await screen.findByRole('button', { name: /Branch: Selected/ })).toBeVisible()
   })
 
   it('shows a visit whose customer has no name', async () => {
@@ -478,9 +389,10 @@ describe('check-ins page', () => {
     db.tables.checkin = Array.from({ length: 30 }, (_, i) => row(String(i)))
     const { user } = await start()
     fireEvent.click(screen.getByRole('button', { name: /Next/ }))
-    expect(screen.getByText(/Showing/)).toHaveTextContent('26–30 of 30')
+    expect(screen.getByText('Page 2 of 2')).toBeVisible()
+    expect(screen.getByText('30 visits')).toBeVisible() // all pages
     await user.type(screen.getByPlaceholderText(/Search by name/), 'person')
-    expect(screen.getByText(/Showing/)).toHaveTextContent('1–25 of 30')
+    expect(screen.getByText('Page 1 of 2')).toBeVisible()
   })
 
   it('reports a failed read', async () => {
@@ -502,13 +414,6 @@ describe('takings on the report', () => {
     paid_at: day(d),
     note: null,
     ...over,
-  })
-  const back = (id: string, d: number, method: string, amount_cents: number, branch_id = 'b1') => ({
-    id,
-    branch_id,
-    method,
-    amount_cents,
-    paid_at: day(d),
   })
   const start = async (branch: string | null = null, last = 16) => {
     const onSelectDay = vi.fn()
@@ -532,16 +437,14 @@ describe('takings on the report', () => {
       pay('2', 15, 'card', 2000, { branch_id: 'b2' }),
       pay('3', 16, 'card', 3000, { checkin_id: null, branch_id: null }),
     ]
-    db.tables.reward_refund = [back('r1', 15, 'cash', 950)]
   })
 
-  it('takes refunds off the method and the day they belong to', async () => {
+  it('adds up each method and day', async () => {
     const { user, onSelectDay } = await start()
-    expect(totals()).toEqual(['Cash$36.00', 'Card$50.00', 'Total$86.00'])
-    expect(screen.getByText(/given back for 1 reward used/)).toHaveTextContent('After −$9.50')
+    expect(totals()).toEqual(['Cash$45.50', 'Card$50.00', 'Total$95.50'])
     const [, tuesday, monday] = screen.getAllByRole('row')
     expect(tuesday).toHaveTextContent(/16 Jun1\$0.00\$30.00\$30.00/)
-    expect(monday).toHaveTextContent(/15 Jun2\$36.00\$20.00\$56.00/)
+    expect(monday).toHaveTextContent(/15 Jun2\$45.50\$20.00\$65.50/)
     await user.click(within(monday).getByRole('button'))
     expect(onSelectDay).toHaveBeenCalledWith('2026-06-15')
   })
@@ -557,10 +460,9 @@ describe('takings on the report', () => {
     ])
   })
 
-  it('follows the branch filter, refunds included', async () => {
+  it('follows the branch filter', async () => {
     await start('b2')
     expect(totals()[2]).toBe('Total$20.00')
-    expect(screen.queryByText(/given back/)).toBeNull()
   })
 
   it('can show only visits with no branch', async () => {
@@ -573,13 +475,11 @@ describe('takings on the report', () => {
     expect(screen.queryByRole('table')).toBeNull()
   })
 
-  it('still shows refunds whose payment moved to another day', async () => {
+  it('says when nothing was paid', async () => {
     db.tables.payment = []
-    db.tables.reward_refund = [back('r1', 15, 'cash', 950), back('r2', 15, 'card', 100)]
     await start()
     expect(screen.getByText('No payments recorded in this period.')).toBeVisible()
-    expect(screen.getByText(/given back for 2 rewards/)).toBeVisible()
-    expect(screen.getAllByRole('row')[1]).toHaveTextContent('-$10.50')
+    expect(screen.queryByRole('table')).toBeNull()
   })
 
   it('opens the payments with no check-in', async () => {
@@ -595,8 +495,8 @@ describe('takings on the report', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
-  it.each(['payment', 'reward_refund'])('never shows totals when %s cannot be read', async (t) => {
-    db.tables[t] = new Error('offline')
+  it('never shows totals when the payments cannot be read', async () => {
+    db.tables.payment = new Error('offline')
     renderApp(
       <ReportTakings
         range={{ start: new Date(2026, 5, 15), end: new Date(2026, 5, 16) }}

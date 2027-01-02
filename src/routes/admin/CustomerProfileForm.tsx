@@ -4,16 +4,9 @@ import {
   useActiveLoyaltyPrograms,
   useRedeemPoints,
   useClaimBirthday,
-  useRefundReward,
   useSettings,
 } from '../../lib/queries'
-import type { CheckinHistoryItem, Customer, LoyaltyProgram, PaymentMethod } from '../../types'
-import { formatMoneyCents } from '../../lib/money'
-import { toDateInputValue } from '../../lib/day'
-import { birthdayPercentForTierName } from '../../lib/tier'
-import { Select } from '../../components/ui/Select'
-import { activeRefund, mainMethod, sumCents } from '../../lib/payment'
-import { RefundPreview } from './refundParts'
+import type { Customer, LoyaltyProgram } from '../../types'
 import { formatReward } from '../../lib/reward'
 import { BirthdayDropdowns } from '../../components/BirthdayDropdowns'
 import { ConfirmDialog } from '../../components/ConfirmDialog'
@@ -30,94 +23,17 @@ import {
 // Max staff-note length; mirrors the DB CHECK in migration 0016.
 const NOTES_MAX = 140
 
-// "Don't change a payment" in the visit picker.
-const NO_VISIT = '__none__'
-
 // A failed save / redeem / claim is already shown from the mutation's own error.
 const shownOnScreen = () => {}
 
-const refundedText = (cents: number, method: PaymentMethod) =>
-  `Give back ${formatMoneyCents(cents)} ${method === 'cash' ? 'in cash' : 'on the card'}.`
-
-// Inside the redeem / birthday confirm dialogs: which visit's payment the reward
-// comes off, and what that gives back. Hidden when no visit was paid.
-function VisitPicker({
-  visits,
-  visitId,
-  onVisit,
-  reward,
-  method,
-  onMethod,
-}: {
-  visits: CheckinHistoryItem[]
-  visitId: string
-  onVisit: (id: string) => void
-  reward: { type: LoyaltyProgram['rewardType']; value: number }
-  method: PaymentMethod
-  onMethod: (method: PaymentMethod) => void
-}) {
-  const visit = visits.find((v) => v.id === visitId)
-  if (visits.length === 0) return null
-  return (
-    <div className="mt-4 space-y-3">
-      <div>
-        <span className="mb-1 block text-sm font-medium text-slate-700">Take it off a check-in</span>
-        <Select
-          value={visitId}
-          aria-label="Check-in to take the reward off"
-          options={[
-            { value: NO_VISIT, label: "None — don't change a payment" },
-            ...visits.map((v) => ({
-              value: v.id,
-              label: `${new Date(v.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} · ${formatMoneyCents(sumCents(v.payments))}`,
-            })),
-          ]}
-          onChange={onVisit}
-        />
-      </div>
-      {visit && (
-        <RefundPreview payments={visit.payments} reward={reward} method={method} onMethod={onMethod} />
-      )}
-    </div>
-  )
-}
-
 // Editable profile form, seeded directly from props (no effect). The parent
 // gates on load and keys this by customer id so it re-initializes per customer.
-export function ProfileForm({
-  customer,
-  checkins,
-}: {
-  customer: Customer
-  checkins: CheckinHistoryItem[]
-}) {
+export function ProfileForm({ customer }: { customer: Customer }) {
   const update = useUpdateCustomer()
   const { data: programs } = useActiveLoyaltyPrograms()
   const { data: settings } = useSettings()
   const redeem = useRedeemPoints()
   const claimBirthday = useClaimBirthday()
-  const refundReward = useRefundReward()
-  // The visit whose payment the reward comes off (NO_VISIT = leave payments
-  // alone), and how the money is given back. Set when a confirm dialog opens.
-  const [visitId, setVisitId] = useState(NO_VISIT)
-  const [method, setMethod] = useState<PaymentMethod>('cash')
-  // Paid visits a reward can still come off, newest first.
-  const refundable = checkins
-    .filter((c) => c.status !== 'cancelled' && c.payments.length > 0 && !activeRefund(c.refunds))
-    .slice(0, 20)
-  const visit = refundable.find((c) => c.id === visitId)
-  const pickVisit = (id: string) => {
-    setVisitId(id)
-    const v = refundable.find((c) => c.id === id)
-    if (v) setMethod(mainMethod(v.payments))
-  }
-  // Start on today's visit if it was paid: the usual "I forgot to use it".
-  const pickDefaultVisit = () => {
-    refundReward.reset()
-    const today = toDateInputValue(new Date())
-    const v = refundable.find((c) => toDateInputValue(new Date(c.createdAt)) === today)
-    pickVisit(v?.id ?? NO_VISIT)
-  }
   const [name, setName] = useState(customer.name)
   const [points, setPoints] = useState(String(customer.pointsBalance))
   const [lifetimePoints, setLifetimePoints] = useState(String(customer.lifetimePoints))
@@ -126,8 +42,6 @@ export function ProfileForm({
   const [savedMsg, setSavedMsg] = useState<string | null>(null)
   const [redeemedMsg, setRedeemedMsg] = useState<string | null>(null)
   const [bdayClaimed, setBdayClaimed] = useState(false)
-  // What to give back after a birthday claim taken off a payment.
-  const [refundedMsg, setRefundedMsg] = useState<string | null>(null)
 
   // Auto-dismiss the save/redeem confirmations after a few seconds (matches the
   // Settings page).
@@ -138,8 +52,7 @@ export function ProfileForm({
   }, [savedMsg])
   useEffect(() => {
     if (!redeemedMsg) return
-    // Long enough to read how much to give back.
-    const t = setTimeout(() => setRedeemedMsg(null), 10_000)
+    const t = setTimeout(() => setRedeemedMsg(null), 3000)
     return () => clearTimeout(t)
   }, [redeemedMsg])
 
@@ -177,39 +90,17 @@ export function ProfileForm({
   // the kiosk rule (useEligiblePromotions) here, as a guard, not a hard block.
   const birthdayFirstVisitOnly = customer.visitCount < 2
 
-  const birthdayProgram = (programs ?? []).find((p) => p.triggerType === 'date_window')
-  const birthdayPercent = settings
-    ? birthdayPercentForTierName(customer.tier, {
-        new: settings.birthdayPercentNew,
-        regular: settings.birthdayPercentRegular,
-        vip: settings.birthdayPercentVip,
-      })
-    : 0
-
   // Run the actual claim (called directly for returning customers, or from the
   // confirmation popover for first-visit customers).
   const doClaimBirthday = async () => {
-    if (visit && birthdayProgram) {
-      const cents = await refundReward.mutateAsync({
-        checkinId: visit.id,
-        visitAt: visit.createdAt,
-        programId: birthdayProgram.id,
-        method,
-      })
-      setRefundedMsg(refundedText(cents, method))
-    } else {
-      await claimBirthday.mutateAsync(customer.id)
-    }
+    await claimBirthday.mutateAsync(customer.id)
     setBdayClaimed(true)
     setConfirmingBday(false)
   }
 
   // Always confirm before claiming (guards accidental clicks). The popover shows
   // an extra warning for a first-visit customer.
-  const onClaimBirthday = () => {
-    pickDefaultVisit()
-    setConfirmingBday(true)
-  }
+  const onClaimBirthday = () => setConfirmingBday(true)
 
   const onSave = async () => {
     setSavedMsg(null)
@@ -241,25 +132,10 @@ export function ProfileForm({
   // actual redeem runs on confirm.
   const onRedeem = (program: LoyaltyProgram) => {
     setRedeemedMsg(null)
-    pickDefaultVisit()
     setConfirmingRedeem(program)
   }
 
   const doRedeem = async (program: LoyaltyProgram) => {
-    if (visit) {
-      const cents = await refundReward.mutateAsync({
-        checkinId: visit.id,
-        visitAt: visit.createdAt,
-        programId: program.id,
-        method,
-      })
-      const left = balance - program.pointsPerReward
-      setBalance(left)
-      setPoints(String(left))
-      setRedeemedMsg(`Redeemed "${program.name}". ${refundedText(cents, method)} New balance: ${left}.`)
-      setConfirmingRedeem(null)
-      return
-    }
     const result = await redeem.mutateAsync({
       customerId: customer.id,
       programId: program.id,
@@ -384,23 +260,13 @@ export function ProfileForm({
                 Redeem <span className="font-semibold text-slate-800">{confirmingRedeem.name}</span>{' '}
                 for <span className="font-semibold text-slate-800">{customer.name}</span>? This spends{' '}
                 {confirmingRedeem.pointsPerReward} points (
-                {formatReward(confirmingRedeem.rewardType, confirmingRedeem.rewardValue)}){!visit && " and can't be undone"}.
-                <VisitPicker
-                  visits={refundable}
-                  visitId={visitId}
-                  onVisit={pickVisit}
-                  reward={{
-                    type: confirmingRedeem.rewardType,
-                    value: confirmingRedeem.rewardValue,
-                  }}
-                  method={method}
-                  onMethod={setMethod}
-                />
+                {formatReward(confirmingRedeem.rewardType, confirmingRedeem.rewardValue)}) and can't be
+                undone.
               </>
             }
             confirmLabel="Redeem"
-            busy={redeem.isPending || refundReward.isPending}
-            error={(visit ? refundReward.error : redeem.error)?.message ?? null}
+            busy={redeem.isPending}
+            error={redeem.error?.message ?? null}
             onConfirm={() => void doRedeem(confirmingRedeem).catch(shownOnScreen)}
             onCancel={() => setConfirmingRedeem(null)}
           />
@@ -441,8 +307,7 @@ export function ProfileForm({
                 : 'Mark birthday discount as used?'
             }
             message={
-              <>
-              {birthdayFirstVisitOnly ? (
+              birthdayFirstVisitOnly ? (
                 <>
                   ⚠️ <span className="font-semibold text-slate-800">{customer.name}</span> has only
                   visited once. The birthday reward is normally for returning customers (2nd visit
@@ -454,22 +319,11 @@ export function ProfileForm({
                   <span className="font-semibold text-slate-800">{customer.name}</span> as claimed
                   for {currentYear}? This hides the birthday reminder until next year.
                 </>
-              )}
-              {birthdayProgram && (
-                <VisitPicker
-                  visits={refundable}
-                  visitId={visitId}
-                  onVisit={pickVisit}
-                  reward={{ type: 'percent', value: birthdayPercent }}
-                  method={method}
-                  onMethod={setMethod}
-                />
-              )}
-              </>
+              )
             }
             confirmLabel={birthdayFirstVisitOnly ? 'Claim anyway' : 'Mark as used'}
-            busy={claimBirthday.isPending || refundReward.isPending}
-            error={(visit ? refundReward.error : claimBirthday.error)?.message ?? null}
+            busy={claimBirthday.isPending}
+            error={claimBirthday.error?.message ?? null}
             onConfirm={() => void doClaimBirthday().catch(shownOnScreen)}
             onCancel={() => setConfirmingBday(false)}
           />
@@ -477,7 +331,7 @@ export function ProfileForm({
       )}
       {bdayClaimed && (
         <p className="mt-4 border-t border-slate-100 pt-4 text-sm text-pink-600">
-          🎉 Birthday discount marked as used for {currentYear}. {refundedMsg}
+          🎉 Birthday discount marked as used for {currentYear}.
         </p>
       )}
     </Card>

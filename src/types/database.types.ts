@@ -478,117 +478,6 @@ export type Database = {
         };
         Relationships: [];
       };
-      reward_refund: {
-        Row: {
-          amount_cents: number;
-          branch_id: string | null;
-          checkin_id: string | null;
-          claimed_year: number | null;
-          created_at: string;
-          created_by: string | null;
-          customer_id: string | null;
-          id: string;
-          label: string;
-          loyalty_transaction_id: string | null;
-          method: string;
-          paid_at: string;
-          points_spent: number;
-          previous_claimed_year: number | null;
-          program_id: string | null;
-          undone_at: string | null;
-          undone_by: string | null;
-        };
-        ComputedFields: never;
-        Insert: {
-          amount_cents: number;
-          branch_id?: string | null;
-          checkin_id?: string | null;
-          claimed_year?: number | null;
-          created_at?: string;
-          created_by?: string | null;
-          customer_id?: string | null;
-          id?: string;
-          label: string;
-          loyalty_transaction_id?: string | null;
-          method: string;
-          paid_at: string;
-          points_spent?: number;
-          previous_claimed_year?: number | null;
-          program_id?: string | null;
-          undone_at?: string | null;
-          undone_by?: string | null;
-        };
-        Update: {
-          amount_cents?: number;
-          branch_id?: string | null;
-          checkin_id?: string | null;
-          claimed_year?: number | null;
-          created_at?: string;
-          created_by?: string | null;
-          customer_id?: string | null;
-          id?: string;
-          label?: string;
-          loyalty_transaction_id?: string | null;
-          method?: string;
-          paid_at?: string;
-          points_spent?: number;
-          previous_claimed_year?: number | null;
-          program_id?: string | null;
-          undone_at?: string | null;
-          undone_by?: string | null;
-        };
-        Relationships: [
-          {
-            foreignKeyName: "reward_refund_branch_id_fkey";
-            columns: ["branch_id"];
-            isOneToOne: false;
-            referencedRelation: "branch";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "reward_refund_checkin_id_fkey";
-            columns: ["checkin_id"];
-            isOneToOne: false;
-            referencedRelation: "checkin";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "reward_refund_created_by_fkey";
-            columns: ["created_by"];
-            isOneToOne: false;
-            referencedRelation: "profile";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "reward_refund_customer_id_fkey";
-            columns: ["customer_id"];
-            isOneToOne: false;
-            referencedRelation: "customer";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "reward_refund_loyalty_transaction_id_fkey";
-            columns: ["loyalty_transaction_id"];
-            isOneToOne: false;
-            referencedRelation: "loyalty_transaction";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "reward_refund_program_id_fkey";
-            columns: ["program_id"];
-            isOneToOne: false;
-            referencedRelation: "loyalty_program";
-            referencedColumns: ["id"];
-          },
-          {
-            foreignKeyName: "reward_refund_undone_by_fkey";
-            columns: ["undone_by"];
-            isOneToOne: false;
-            referencedRelation: "profile";
-            referencedColumns: ["id"];
-          },
-        ];
-      };
       service: {
         Row: {
           active: boolean;
@@ -754,40 +643,6 @@ export type Database = {
           visits_in_window: number;
         }[];
       };
-      admin_refund_reward: {
-        Args: {
-          p_checkin_id: string;
-          p_day_end: string;
-          p_day_start: string;
-          p_method: string;
-          p_program_id: string;
-        };
-        Returns: {
-          amount_cents: number;
-          branch_id: string | null;
-          checkin_id: string | null;
-          claimed_year: number | null;
-          created_at: string;
-          created_by: string | null;
-          customer_id: string | null;
-          id: string;
-          label: string;
-          loyalty_transaction_id: string | null;
-          method: string;
-          paid_at: string;
-          points_spent: number;
-          previous_claimed_year: number | null;
-          program_id: string | null;
-          undone_at: string | null;
-          undone_by: string | null;
-        };
-        SetofOptions: {
-          from: "*";
-          to: "reward_refund";
-          isOneToOne: true;
-          isSetofReturn: false;
-        };
-      };
       admin_set_tier: {
         Args: { p_customer_id: string; p_locked: boolean; p_tier: string };
         Returns: {
@@ -811,34 +666,6 @@ export type Database = {
         SetofOptions: {
           from: "*";
           to: "customer";
-          isOneToOne: true;
-          isSetofReturn: false;
-        };
-      };
-      admin_undo_reward_refund: {
-        Args: { p_refund_id: string };
-        Returns: {
-          amount_cents: number;
-          branch_id: string | null;
-          checkin_id: string | null;
-          claimed_year: number | null;
-          created_at: string;
-          created_by: string | null;
-          customer_id: string | null;
-          id: string;
-          label: string;
-          loyalty_transaction_id: string | null;
-          method: string;
-          paid_at: string;
-          points_spent: number;
-          previous_claimed_year: number | null;
-          program_id: string | null;
-          undone_at: string | null;
-          undone_by: string | null;
-        };
-        SetofOptions: {
-          from: "*";
-          to: "reward_refund";
           isOneToOne: true;
           isSetofReturn: false;
         };

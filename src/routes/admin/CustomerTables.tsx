@@ -1,7 +1,7 @@
 import type { CheckinHistoryItem, LoyaltyTransaction } from '../../types'
 import { Pagination } from '../../components/Pagination'
 import { usePagination } from '../../components/usePagination'
-import { PaidLines } from './refundParts'
+import { PaidLines } from './paymentParts'
 
 // Paginated visit-history table.
 export function VisitHistory({ checkins }: { checkins: CheckinHistoryItem[] }) {
@@ -124,7 +124,7 @@ function VisitRow({ visit }: { visit: CheckinHistoryItem }) {
         {visit.payments.length === 0 ? (
           <span className="text-slate-300">—</span>
         ) : (
-          <PaidLines payments={visit.payments} refunds={visit.refunds} />
+          <PaidLines payments={visit.payments} />
         )}
       </td>
       <td className="px-4 py-2">

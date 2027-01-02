@@ -4,8 +4,6 @@ import type {
   Customer,
   CustomerRow,
   LoyaltyProgramRow,
-  RewardRefund,
-  RewardRefundRow,
 } from '../types'
 import type { Promotion } from '../lib/useEligiblePromotions'
 
@@ -105,30 +103,6 @@ export const promo = (over: Partial<Promotion> = {}): Promotion => ({
   ...over,
 })
 
-export const refund = (over: Partial<RewardRefund> = {}): RewardRefund => ({
-  id: 'r1',
-  label: '10 Point ($10 off)',
-  method: 'cash',
-  amountCents: 950,
-  createdAt: '2026-06-15T05:00:00Z',
-  createdBy: 'admin@galaxy.local',
-  undoneAt: null,
-  undoneBy: null,
-  ...over,
-})
-
-export const refundRow = (over: Partial<RewardRefundRow> = {}): RewardRefundRow => ({
-  id: 'r1',
-  label: '10 Point ($10 off)',
-  method: 'cash',
-  amount_cents: 950,
-  created_at: '2026-06-15T05:00:00Z',
-  undone_at: null,
-  creator: { email: 'admin@galaxy.local' },
-  undoer: null,
-  ...over,
-})
-
 export const visit = (over: Partial<CheckinHistoryItem> = {}): CheckinHistoryItem => ({
   id: 'v1',
   status: 'completed',
@@ -136,7 +110,6 @@ export const visit = (over: Partial<CheckinHistoryItem> = {}): CheckinHistoryIte
   serviceNames: [],
   branchName: null,
   payments: [{ id: 'pay1', method: 'cash', amountCents: 4550 }],
-  refunds: [],
   ...over,
 })
 

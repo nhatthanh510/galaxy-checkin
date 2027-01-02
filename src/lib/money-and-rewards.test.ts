@@ -7,9 +7,7 @@ import {
   toDateInputValue,
 } from './day'
 import { centsToInputValue, formatMoney, formatMoneyCents, parseAmountToCents } from './money'
-import { activeRefund, mainMethod, sumCents } from './payment'
 import { amountAfterReward, formatReward } from './reward'
-import { refund } from '../test/fixtures'
 import type { RewardType } from '../types'
 
 describe('amountAfterReward', () => {
@@ -69,31 +67,6 @@ describe('money', () => {
     ['', null],
     ['99999999999999999', null],
   ])('reads %j as %s cents', (text, cents) => expect(parseAmountToCents(text)).toBe(cents))
-})
-
-describe('payment helpers', () => {
-  const part = (method: 'cash' | 'card', amountCents: number) => ({
-    id: method,
-    method,
-    amountCents,
-  })
-
-  it('adds up', () => {
-    expect(sumCents([])).toBe(0)
-    expect(sumCents([part('cash', 100), part('card', 250)])).toBe(350)
-  })
-
-  it('starts a refund on the way most was paid, cash on a tie', () => {
-    expect(mainMethod([part('cash', 100), part('card', 250)])).toBe('card')
-    expect(mainMethod([part('cash', 300), part('card', 250)])).toBe('cash')
-    expect(mainMethod([part('cash', 250), part('card', 250)])).toBe('cash')
-  })
-
-  it('finds the refund in force, skipping undone ones', () => {
-    const undone = refund({ id: 'old', undoneAt: '2026-06-15T06:00:00Z' })
-    expect(activeRefund([undone])).toBeUndefined()
-    expect(activeRefund([undone, refund()])?.id).toBe('r1')
-  })
 })
 
 describe('days', () => {

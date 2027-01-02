@@ -1,15 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
-import type {
-  CheckinStatus,
-  CustomerTier,
-  PaymentMethod,
-  RewardRefund,
-  RewardRefundRow,
-} from '../../types'
+import type { CheckinStatus, CustomerTier, PaymentMethod } from '../../types'
 import { getSupabase } from '../supabase'
 import { localDayRangeISO } from '../day'
 import { customerTier } from '../tier'
-import { mapRefunds, REFUND_SELECT } from './mappers'
 
 // The [start, end) UTC instants spanning an inclusive local-date range: from the
 // start of `from`'s local day to the start of the day AFTER `to`. Handles the two
@@ -38,8 +31,6 @@ export interface CheckinReportRow {
   serviceNames: string[]
   // Cash / card amounts recorded for this visit (empty = none recorded).
   payments: { id: string; method: PaymentMethod; amountCents: number; note: string }[]
-  // Rewards taken off after paying, newest first (undone ones included).
-  refunds: RewardRefund[]
 }
 
 // Shape Supabase returns for the joined select. Embedded relations come back as
@@ -53,7 +44,6 @@ interface RawRow {
   branch: { id: string; name: string } | null
   checkin_service: { service: { name: string } | null }[] | null
   payment: { id: string; method: PaymentMethod; amount_cents: number; note: string | null }[] | null
-  reward_refund: RewardRefundRow[] | null
 }
 
 const PAGE_SIZE = 1000
@@ -91,7 +81,7 @@ export function useCheckinsReport(from: Date | null, to: Date | null) {
         let q = getSupabase()
           .from('checkin')
           .select(
-            `id, created_at, status, customer_id, customer:customer_id(name, phone, lifetime_points, tier), branch:branch_id(id, name), checkin_service(service:service_id(name)), payment(id, method, amount_cents, note), ${REFUND_SELECT}`,
+            'id, created_at, status, customer_id, customer:customer_id(name, phone, lifetime_points, tier), branch:branch_id(id, name), checkin_service(service:service_id(name)), payment(id, method, amount_cents, note)',
           )
         // Range mode: bound by [start, end). All mode: no date filter.
         if (range) q = q.gte('created_at', range.start).lt('created_at', range.end)
@@ -122,7 +112,6 @@ export function useCheckinsReport(from: Date | null, to: Date | null) {
               amountCents: p.amount_cents,
               note: p.note ?? '',
             })),
-            refunds: mapRefunds(r.reward_refund),
           })
         }
         if (page.length < PAGE_SIZE) break

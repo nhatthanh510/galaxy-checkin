@@ -30,14 +30,10 @@ export class Kiosk {
     return this.page.getByLabel('Amount', { exact: true })
   }
 
-  // One reward's Redeem / Claim / Remove button. By name: the local database has
-  // its own rewards on offer too.
+  // One reward in the question asked after Cash / Card. By name: the local
+  // database has its own rewards on offer too.
   reward(name: string): Locator {
-    return this.page
-      .getByRole('list', { name: 'Your rewards' })
-      .getByRole('listitem')
-      .filter({ hasText: name })
-      .getByRole('button')
+    return this.page.getByRole('dialog').getByRole('button', { name: `${name}):` })
   }
 
   async expectDone() {

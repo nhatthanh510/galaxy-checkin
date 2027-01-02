@@ -38,17 +38,14 @@ export interface Promotion {
 //   - 'date_window' — today is within the program's per-program window around the
 //                     customer's anchor date (birthday), not yet claimed this year
 //   - 'always'      — standing promo / welcome offer, not yet claimed this year
-// Shared by the kiosk and the admin refund form so all surfaces stay consistent.
-// `at` is the day to judge date rewards by: an admin using a reward on an earlier
-// visit passes that visit's date. Omit it for now.
-export function useEligiblePromotions(customer: Customer | null, at?: Date): Promotion[] {
+export function useEligiblePromotions(customer: Customer | null): Promotion[] {
   const { data: programs } = useActiveLoyaltyPrograms()
   const { data: settings } = useSettings()
 
   if (!customer) return []
 
   const promotions: Promotion[] = []
-  const day = at ?? new Date()
+  const day = new Date()
 
   // Birthday percents by tier — configured in app_settings, applied per-customer.
   const tierPercents = {

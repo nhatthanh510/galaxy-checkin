@@ -45,7 +45,7 @@ export function usePaymentsInRange(from: Date, to: Date) {
 }
 
 // Payments show on the Report, the Check-ins "Paid" column and customer detail.
-export function useInvalidatePayments() {
+function useInvalidatePayments() {
   const qc = useQueryClient()
   return () =>
     Promise.all([

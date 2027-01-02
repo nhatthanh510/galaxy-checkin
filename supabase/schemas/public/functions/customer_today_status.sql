@@ -18,10 +18,8 @@ CREATE OR REPLACE FUNCTION public.customer_today_status (
         and c.created_at >= p_day_start),
     exists (
       select 1 from public.loyalty_transaction t
-      left join public.checkin v on v.id = t.checkin_id
       where t.customer_id = p_customer_id
         and t.created_at >= p_day_start
-        and (v.id is null or v.created_at >= p_day_start)
         and (t.reason like 'Redeemed: %'
              or t.reason like 'Reward: %'
              or t.reason = 'Birthday discount claimed')

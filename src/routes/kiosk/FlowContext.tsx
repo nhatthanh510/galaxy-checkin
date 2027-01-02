@@ -57,15 +57,6 @@ export function KioskFlowProvider({ children }: { children: ReactNode }) {
     (payments: PaymentEntry[]) => setState((s) => ({ ...s, payments })),
     [],
   )
-  const addPayment = useCallback(
-    (payment: PaymentEntry) => setState((s) => ({ ...s, payments: [...s.payments, payment] })),
-    [],
-  )
-  const removePayment = useCallback(
-    (index: number) =>
-      setState((s) => ({ ...s, payments: s.payments.filter((_, i) => i !== index) })),
-    [],
-  )
   const setPriceCents = useCallback(
     (cents: number | ((current: number) => number)) =>
       setState((s) => ({
@@ -97,8 +88,6 @@ export function KioskFlowProvider({ children }: { children: ReactNode }) {
       setCustomer,
       toggleService,
       setPayments,
-      addPayment,
-      removePayment,
       setPriceCents,
       setReward,
       reset,
@@ -112,8 +101,6 @@ export function KioskFlowProvider({ children }: { children: ReactNode }) {
       setCustomer,
       toggleService,
       setPayments,
-      addPayment,
-      removePayment,
       setPriceCents,
       setReward,
       reset,

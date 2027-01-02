@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { PaymentMethod, RewardRefund } from '../../types'
+import type { PaymentMethod } from '../../types'
 import { useBranches, useDeletePayment, useSavePayment } from '../../lib/queries'
 import {
   centsToInputValue,
@@ -9,12 +9,11 @@ import {
   parseAmountToCents,
 } from '../../lib/money'
 import { localDateFromInput, toDateInputValue } from '../../lib/day'
-import { activeRefund, METHOD_ICON_COLOR, METHOD_LABEL } from '../../lib/payment'
+import { METHOD_ICON_COLOR, METHOD_LABEL, type PaidPart } from '../../lib/payment'
 import { Button } from '../../components/ui/Button'
 import { PaymentMethodIcon } from '../../components/PaymentMethodIcon'
 import { Select } from '../../components/ui/Select'
 import { TextInput } from '../../components/ui/TextInput'
-import { VisitRefunds } from './refundParts'
 
 // Shared admin pieces for payments: the method pill, the add / edit form, and
 // the two dialogs built on it (one payment; all payments of one visit).
@@ -22,6 +21,20 @@ import { VisitRefunds } from './refundParts'
 const METHOD_PILL: Record<PaymentMethod, string> = {
   cash: 'bg-emerald-100 text-emerald-700',
   card: 'bg-sky-100 text-sky-700',
+}
+
+// What a visit was paid, as the "Paid" table cells show it: one line per payment.
+export function PaidLines({ payments }: { payments: PaidPart[] }) {
+  return payments.map((p) => (
+    <span key={p.id} className="flex items-center justify-end gap-1.5 tabular-nums">
+      <PaymentMethodIcon
+        method={p.method}
+        labelled
+        className={`h-4 w-4 ${METHOD_ICON_COLOR[p.method]}`}
+      />
+      <span className="font-semibold text-slate-800">{formatMoneyCents(p.amountCents)}</span>
+    </span>
+  ))
 }
 
 export function MethodPill({ method }: { method: PaymentMethod }) {
@@ -332,7 +345,6 @@ export function VisitPaymentsDialog({
   emptyText = 'No payment recorded for this visit yet.',
   payments,
   target,
-  refunds = [],
   withDateBranch = false,
   onClose,
 }: {
@@ -341,9 +353,6 @@ export function VisitPaymentsDialog({
   emptyText?: string
   payments: EditablePayment[]
   target?: NewPaymentTarget
-  // The visit's reward refunds. While one is in force the payments are locked:
-  // its amount was worked out from them.
-  refunds?: RewardRefund[]
   withDateBranch?: boolean
   onClose: () => void
 }) {
@@ -363,7 +372,6 @@ export function VisitPaymentsDialog({
     return () => clearTimeout(t)
   }, [notice])
   const editing = payments.find((p) => p.id === editingId)
-  const locked = activeRefund(refunds) != null
   const total = payments.reduce((sum, p) => sum + p.amountCents, 0)
 
   return (
@@ -389,7 +397,7 @@ export function VisitPaymentsDialog({
                     </span>
                   )}
                   <div className="ml-auto flex shrink-0 items-center gap-1">
-                    {locked ? null : confirmingId === p.id ? (
+                    {confirmingId === p.id ? (
                       <>
                         <span className="mr-1 text-sm text-slate-600">Delete?</span>
                         <button
@@ -479,7 +487,7 @@ export function VisitPaymentsDialog({
             onCancel={() => setEditingId(null)}
           />
         </div>
-      ) : !target || locked ? null : addOpen ? (
+      ) : !target ? null : addOpen ? (
         <div className="rounded-xl bg-slate-50 p-4">
           <h3 className="mb-3 font-semibold text-slate-900">Add a payment</h3>
           <PaymentForm
@@ -497,23 +505,6 @@ export function VisitPaymentsDialog({
           + Add a payment
         </Button>
       )}
-
-      {/* A reward the customer forgot to use before paying. */}
-      {target?.checkinId &&
-        target.customerId &&
-        target.paidAt &&
-        payments.length > 0 &&
-        !editing &&
-        !addOpen && (
-          <VisitRefunds
-            checkinId={target.checkinId}
-            customerId={target.customerId}
-            visitAt={target.paidAt}
-            payments={payments}
-            refunds={refunds}
-            onNotice={setNotice}
-          />
-        )}
     </Modal>
   )
 }

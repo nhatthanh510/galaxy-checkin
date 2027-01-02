@@ -81,19 +81,6 @@ export interface Payment {
   note: string
 }
 
-// A reward used on a visit AFTER it was paid: the money an admin gave back. The
-// payment itself stays as it was; an undone refund is kept for the history.
-export interface RewardRefund {
-  id: string
-  label: string // e.g. "10 Point ($10 off)"
-  method: PaymentMethod // how the money was given back
-  amountCents: number // positive: how much came off the visit's total
-  createdAt: string
-  createdBy: string | null // admin's email
-  undoneAt: string | null // set = no longer counts
-  undoneBy: string | null
-}
-
 // SMS marketing --------------------------------------------------------------
 
 export type NotificationKind = 'checkin' | 'marketing' | 'birthday'
@@ -239,8 +226,6 @@ export interface CheckinHistoryItem {
   branchName: string | null // where the visit happened (null = unassigned)
   // Cash / card amounts recorded for the visit (empty = none recorded).
   payments: { id: string; method: PaymentMethod; amountCents: number }[]
-  // Rewards taken off after paying, newest first (undone ones included).
-  refunds: RewardRefund[]
 }
 
 export interface CreateCheckinResult {
@@ -334,17 +319,6 @@ export interface PaymentRow {
   note: string | null
   customer?: { name: string } | null
   branch?: { name: string } | null
-}
-
-export interface RewardRefundRow {
-  id: string
-  label: string
-  method: PaymentMethod
-  amount_cents: number
-  created_at: string
-  undone_at: string | null
-  creator: { email: string | null } | null
-  undoer: { email: string | null } | null
 }
 
 export interface BranchRow {

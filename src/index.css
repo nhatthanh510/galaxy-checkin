@@ -78,3 +78,15 @@ html.kiosk-lock body {
 .scrollbar-slim::-webkit-scrollbar-thumb:hover {
   background-color: rgba(255, 255, 255, 0.4);
 }
+
+/* Ignore taps for a moment after something opens under the finger, so a double
+   tap on the button that opened it can't press what is now in its place. */
+@keyframes tap-guard {
+  from,
+  to {
+    pointer-events: none;
+  }
+}
+.tap-guard {
+  animation: tap-guard 0.5s;
+}

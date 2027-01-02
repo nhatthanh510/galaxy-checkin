@@ -85,8 +85,6 @@ interface TxRow {
   customer_id: string
   reason: string
   created_at: string
-  // Set when an admin took the reward off a particular visit's payment.
-  checkin: { branch_id: string | null } | null
 }
 
 // Page through a select past PostgREST's 1000-row cap.
@@ -214,13 +212,13 @@ export function useReport(range: ReportRange, branch: ReportBranch) {
         })
         .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
 
-      // Rewards taken in the range. A kiosk redeem isn't linked to a check-in, so
-      // with a branch selected it counts when the customer checked in at that branch
-      // the same day; one an admin took off a visit uses that visit's branch.
+      // Rewards taken in the range. Redeems aren't linked to a check-in, so with
+      // a branch selected a redeem counts when the customer checked in at that
+      // branch the same day (redeeming happens on the visit).
       const txs = await fetchAll<TxRow>((from, to) =>
         sb
           .from('loyalty_transaction')
-          .select('customer_id, reason, created_at, checkin:checkin_id(branch_id)')
+          .select('customer_id, reason, created_at')
           .gte('created_at', startISO)
           .lt('created_at', endISO)
           .order('created_at')
@@ -240,12 +238,7 @@ export function useReport(range: ReportRange, branch: ReportBranch) {
       for (const t of txs) {
         const label = rewardLabel(t.reason)
         if (!label) continue
-        if (branch) {
-          const here = t.checkin
-            ? t.checkin.branch_id === (branch === UNASSIGNED_BRANCH ? null : branch)
-            : visitDays.has(`${t.customer_id}|${dayKey(t.created_at)}`)
-          if (!here) continue
-        }
+        if (branch && !visitDays.has(`${t.customer_id}|${dayKey(t.created_at)}`)) continue
         rewardCounts.set(label, (rewardCounts.get(label) ?? 0) + 1)
       }
       const rewards: RewardStat[] = [...rewardCounts]

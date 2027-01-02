@@ -91,55 +91,70 @@ describe('without a reward', () => {
 })
 
 describe('with a reward', () => {
-  it('offers the reward this check-in unlocks: 9 points becomes 10', async () => {
-    start({ pointsBalance: 9 })
-    expect(await screen.findByRole('button', { name: 'Redeem $10 off' })).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Redeem 20% off' })).toBeNull()
+  it('asks after Cash or Card, offering what this check-in unlocks', async () => {
+    const { flow, press, type } = start({ pointsBalance: 9 }) // this visit makes 10
+    expect(await screen.findByText(/We'll ask you next/)).toBeVisible()
+    expect(screen.queryByLabelText('Your rewards')).toBeNull()
+    await type('5800')
+    await press('Card')
+    expect(screen.getByRole('dialog', { name: /Use a reward today/ })).toHaveFocus()
+    expect(screen.getByText('$58.00 by card')).toBeVisible()
+    expect(
+      screen.getByRole('button', { name: 'Redeem $10 off (10 Point): Pay $48.00' }),
+    ).toBeVisible()
+    expect(screen.queryByRole('button', { name: /Big Spender/ })).toBeNull()
+    expect(flow.current.payments).toEqual([]) // nothing recorded until they answer
   })
 
-  it('takes it off an amount already typed, to a whole dollar', async () => {
+  it('records the discounted amount, to a whole dollar, in one tap', async () => {
     const { flow, press, type } = start()
     await type('4550')
-    await press('Redeem $10 off')
-    expect(amount()).toBe('$36.00to pay')
-    expect(screen.getByText('What is the full price?')).toBeVisible()
     await press('Cash')
+    await press('Redeem $10 off (10 Point): Pay $36.00')
     expect(flow.current.payments).toEqual([{ method: 'cash', amountCents: 3600 }])
     expect(flow.current.reward?.programId).toBe('p10')
     expect(flow.current.priceCents).toBe(4550)
+    expect(path()).toBe('/kiosk/success')
   })
 
-  it('takes it off an amount typed afterwards, and Remove restores the price', async () => {
-    const { press, type } = start()
-    await press('Redeem $10 off')
-    expect(screen.getByText('Type the price before the discount')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Split between cash and card' })).toBeDisabled()
+  it('records the full amount, untouched, on No thanks', async () => {
+    const { flow, press, type } = start()
     await type('4550')
-    expect(amount()).toBe('$36.00to pay')
-    await press('Remove $10 off')
-    expect(amount()).toBe('$45.50')
+    await press('Card')
+    await press('No thanks, pay $45.50')
+    expect(flow.current.payments).toEqual([{ method: 'card', amountCents: 4550 }])
+    expect(flow.current.reward).toBeNull()
+    expect(path()).toBe('/kiosk/success')
   })
 
-  it('uses one reward at a time', async () => {
+  it('goes back to fix the amount, and ignores typing while asking', async () => {
+    const { flow, press, type } = start()
+    await type('4550')
+    await press('Cash')
+    fireEvent.keyDown(window, { key: '9' })
+    expect(amount()).toBe('$45.50')
+    await press('Back')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await press('Card')
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(amount()).toBe('$45.50')
+    expect(flow.current.payments).toEqual([])
+  })
+
+  it('shows what each reward leaves to pay', async () => {
     const { press, type } = start({ pointsBalance: 30 })
     await type('2100')
-    await press('Redeem $10 off')
-    expect(amount()).toBe('$11.00to pay')
-    await press('Redeem 20% off')
-    expect(amount()).toBe('$17.00to pay')
-    expect(screen.getByRole('button', { name: 'Redeem $10 off' })).toHaveAttribute(
-      'aria-pressed',
-      'false',
-    )
+    await press('Cash')
+    expect(screen.getByRole('button', { name: /10 Point\): Pay \$11\.00$/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: /Big Spender\): Pay \$17\.00$/ })).toBeVisible()
   })
 
-  it('asks for nothing when the reward covers it all', async () => {
+  it('records no payment when the reward covers it all', async () => {
     const { flow, press, type } = start()
     await type('800')
-    await press('Redeem $10 off')
-    expect(screen.getByText('Your reward covers it all')).toBeVisible()
-    expect(screen.queryByRole('button', { name: 'Cash' })).toBeNull()
-    await press('Nothing to pay – NEXT')
+    await press('Cash')
+    await press('Redeem $10 off (10 Point): Nothing to pay')
     expect(flow.current.payments).toEqual([])
     expect(flow.current.reward?.programId).toBe('p10')
     expect(path()).toBe('/kiosk/success')
@@ -147,10 +162,11 @@ describe('with a reward', () => {
 
   it("gives a returning customer their tier's birthday percent", async () => {
     db.tables.loyalty_program = [birthdayProgram]
-    const { press, type } = start({ tier: 'vip', birthday: birthdayToday() })
+    const { flow, press, type } = start({ tier: 'vip', birthday: birthdayToday() })
     await type('2100')
-    await press('Claim 20% off')
-    expect(amount()).toBe('$17.00to pay')
+    await press('Cash')
+    await press('Claim 20% off (🎂 Birthday): Pay $17.00')
+    expect(flow.current.payments[0].amountCents).toBe(1700)
   })
 
   it('offers a standing promo to a new customer, from what they entered', async () => {
@@ -159,8 +175,8 @@ describe('with a reward', () => {
       flow.setPhone('0400000000')
       flow.setName('New Person')
     })
-    await view.user.click(await screen.findByRole('button', { name: 'Claim 50% off' }))
-    for (const key of ['2', '1', '0', '0', 'Card'])
+    await screen.findByText(/We'll ask you next/)
+    for (const key of ['2', '1', '0', '0', 'Card', 'Claim 50% off (Welcome): Pay $11.00'])
       await view.user.click(screen.getByRole('button', { name: key }))
     expect(view.flow.current.payments).toEqual([{ method: 'card', amountCents: 1100 }])
     expect(view.flow.current.customer).toBeNull()
@@ -191,112 +207,159 @@ describe('with a reward', () => {
 
 describe('split', () => {
   const next = () => screen.getByRole('button', { name: 'NEXT' })
+  const box = (name: string) => screen.getByRole('button', { name })
+  const noReward = { pointsBalance: 1 }
 
-  it('records each part and needs nothing left untapped', async () => {
-    const { flow, press, type } = start({ pointsBalance: 1 })
+  it('waits for the price, then asks only for the cash: the card fills in', async () => {
+    const { flow, press, type } = start(noReward)
+    expect(box('Split between cash and card')).toBeDisabled()
+    await type('5850')
+    await press('Split between cash and card') // no reward: no question
+
+    expect(screen.getByText('$58.50 to pay')).toBeVisible()
+    expect(screen.getByText('Type the cash amount')).toBeVisible()
+    expect(box('Cash $0.00')).toHaveAttribute('aria-pressed', 'true')
+    expect(box('Card $58.50')).toHaveAttribute('aria-pressed', 'false')
+    expect(next()).toBeDisabled()
     await type('2000')
-    await press('Split between cash and card')
-    expect(screen.getByText('Nothing added yet')).toBeVisible()
-    expect(amount()).toBe('$20.00')
-    expect(next()).toBeDisabled()
-    await press('Cash')
-    expect(screen.getByText('Total of 1 part')).toBeVisible()
-    expect(screen.getByText('Type the next amount, or tap NEXT')).toBeVisible()
-    await type('1550')
-    expect(screen.getByText('Tap Cash or Card to add it')).toBeVisible()
-    expect(next()).toBeDisabled()
-    await press('Card')
-    expect(screen.getByText('Total of 2 parts')).toBeVisible()
+    expect(box('Cash $20.00')).toBeVisible()
+    expect(box('Card $38.50')).toBeVisible()
+    expect(screen.getByText('Check both amounts, then tap NEXT')).toBeVisible()
     await press('NEXT')
     expect(flow.current.payments).toEqual([
       { method: 'cash', amountCents: 2000 },
-      { method: 'card', amountCents: 1550 },
+      { method: 'card', amountCents: 3850 },
     ])
     expect(path()).toBe('/kiosk/success')
   })
 
-  it('removes a part, allows four at most, and cancels', async () => {
-    const { flow, press, type } = start({ pointsBalance: 1 })
+  it('can type the card amount instead', async () => {
+    const { flow, press, type } = start(noReward)
+    await type('5000')
     await press('Split between cash and card')
-    expect(screen.getByText('Type the amount')).toBeVisible()
-    for (const d of ['1', '2', '3', '4']) {
-      await type(d)
-      await press('Cash')
-    }
-    expect(screen.getByText('That is the most parts for one visit')).toBeVisible()
-    expect(screen.getByRole('button', { name: 'Cash' })).toBeDisabled()
-    await press('Remove Cash $0.02')
-    expect(flow.current.payments.map((p) => p.amountCents)).toEqual([1, 3, 4])
-    await press('Cancel split')
-    expect(flow.current.payments).toEqual([])
-    expect(amount()).toBe('$0.00')
+    await type('1000')
+    await press('Cash $10.00') // already typing here: keeps the amount
+    expect(box('Cash $10.00')).toBeVisible()
+    await press('Card $40.00')
+    expect(screen.getByText('Type the card amount')).toBeVisible()
+    await type('1500')
+    await press('NEXT')
+    expect(flow.current.payments).toEqual([
+      { method: 'cash', amountCents: 3500 },
+      { method: 'card', amountCents: 1500 },
+    ])
   })
 
-  it('opens in split mode when coming back to one', async () => {
-    start({ pointsBalance: 1 }, (f) => f.addPayment({ method: 'card', amountCents: 500 }))
-    expect(await screen.findByText('Split payment')).toBeVisible()
+  it("can't go over the amount to pay, and saves one payment if it is all cash", async () => {
+    const { flow, press, type } = start(noReward)
+    await type('5000')
+    await press('Split between cash and card')
+    await type('9999')
+    expect(box('Cash $9.99')).toBeVisible()
+    await press('Clear all')
+    await type('5000')
+    expect(box('Card $0.00')).toBeVisible()
+    await press('NEXT')
+    expect(flow.current.payments).toEqual([{ method: 'cash', amountCents: 5000 }])
   })
 
-  it('divides exactly the discounted amount', async () => {
+  it('takes the reward off first, then divides what is left', async () => {
     const { flow, press, type } = start()
     await type('4550')
-    await press('Redeem $10 off')
     await press('Split between cash and card')
-    expect(screen.getByText('Type a part, or tap Cash or Card for the rest')).toBeVisible()
-    expect(screen.queryByLabelText('Your rewards')).toBeNull()
-    await type('9999')
-    expect(amount()).toBe('$9.99') // a part can't be more than what is left
-    await press('Clear all')
+    expect(screen.getByText('$45.50, split')).toBeVisible()
+    await press('Back')
+    expect(amount()).toBe('$45.50')
+    await press('Split between cash and card')
+    await press('Redeem $10 off (10 Point): Pay $36.00')
+    expect(screen.getByText('$36.00 to pay')).toBeVisible()
+    expect(screen.getByText('($10 off)')).toBeVisible()
     await type('2000')
-    expect(screen.getByText('Tap Cash or Card to add it')).toBeVisible()
-    await press('Cash')
-    expect(next()).toBeDisabled()
-    await press('Card') // nothing typed: the rest
-    expect(screen.getByText('All paid — tap NEXT')).toBeVisible()
     await press('NEXT')
+    expect(flow.current.reward?.programId).toBe('p10')
     expect(flow.current.payments).toEqual([
       { method: 'cash', amountCents: 2000 },
       { method: 'card', amountCents: 1600 },
     ])
   })
 
-  it('makes the fourth part of a discounted split the rest', async () => {
+  it('divides the full price on No thanks', async () => {
+    const { flow, press, type } = start()
+    await type('5850')
+    await press('Split between cash and card')
+    await press('No thanks, pay $58.50')
+    expect(screen.getByText('$58.50 to pay')).toBeVisible()
+    await type('2000')
+    await press('NEXT')
+    expect(flow.current.reward).toBeNull()
+    expect(flow.current.payments.map((p) => p.amountCents)).toEqual([2000, 3850])
+  })
+
+  it('has nothing to divide when the reward covers it all', async () => {
+    const { flow, press, type } = start()
+    await type('800')
+    await press('Split between cash and card')
+    await press('Redeem $10 off (10 Point): Nothing to pay')
+    expect(flow.current.payments).toEqual([])
+    expect(flow.current.reward?.programId).toBe('p10')
+    expect(path()).toBe('/kiosk/success')
+  })
+
+  it('cancels back to the price, without the reward, and divides afresh', async () => {
     const { flow, press, type } = start()
     await type('4550')
-    await press('Redeem $10 off')
     await press('Split between cash and card')
-    for (let i = 0; i < 3; i++) {
-      await type('100')
-      await press('Cash')
-    }
-    expect(screen.getByText('Tap Cash or Card for the rest')).toBeVisible()
-    await type('5')
-    expect(amount()).toBe('$33.00')
-    await press('Card')
-    expect(flow.current.payments.reduce((n, p) => n + p.amountCents, 0)).toBe(3600)
+    await press('Redeem $10 off (10 Point): Pay $36.00')
+    await press('Card $36.00')
+    await type('500')
     await press('Cancel split')
-    expect(amount()).toBe('$36.00to pay') // the full price was kept
+    expect(screen.getByText('What is the full price?')).toBeVisible()
+    expect(amount()).toBe('$45.50')
+    expect(flow.current).toMatchObject({ priceCents: 4550, payments: [], reward: null })
+    await press('Split between cash and card')
+    await press('No thanks, pay $45.50')
+    expect(box('Cash $0.00')).toHaveAttribute('aria-pressed', 'true')
+    expect(box('Card $45.50')).toBeVisible()
   })
 
-  it('adds the parts up when a reward is picked during a split', async () => {
-    const { flow, press, type } = start()
-    await press('Split between cash and card')
-    await type('3000')
-    await press('Cash')
-    await type('1550')
-    await press('Redeem $10 off')
-    expect(amount()).toBe('$36.00to pay')
-    expect(flow.current).toMatchObject({ priceCents: 4550, payments: [] })
+  it('shows the same split when coming back to it', async () => {
+    start(noReward, (f) => {
+      f.setPriceCents(4000)
+      f.setPayments([
+        { method: 'cash', amountCents: 500 },
+        { method: 'card', amountCents: 3500 },
+      ])
+    })
+    expect(await screen.findByRole('button', { name: 'Cash $5.00' })).toBeVisible()
+    expect(box('Card $35.00')).toBeVisible()
   })
+})
 
-  it('asks for the price again when the parts add up to too much', async () => {
-    const { flow, press, type } = start()
-    await press('Split between cash and card')
-    await type('60000')
-    await press('Cash')
-    await type('60000')
-    await press('Redeem $10 off')
+describe('calculator', () => {
+  const noReward = { pointsBalance: 1 }
+
+  it('fills in the price, and its typing stays out of the price behind', async () => {
+    const { flow, press } = start(noReward)
+    await press('Calculator')
+    const dialog = screen.getByRole('dialog', { name: 'Calculator' })
+    for (const key of ['3', '5', '+', '2', '3', '=']) fireEvent.keyDown(dialog, { key })
     expect(flow.current.priceCents).toBe(0)
+    await press('Use $58.00 as the price')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(amount()).toBe('$58.00')
+  })
+
+  it('fills in the cash amount of a split, up to what there is to pay', async () => {
+    const { press, type } = start(noReward)
+    await type('5000')
+    await press('Split between cash and card')
+    await press('Calculator')
+    const dialog = screen.getByRole('dialog', { name: 'Calculator' })
+    for (const key of ['6', '0']) fireEvent.keyDown(dialog, { key })
+    expect(screen.getByRole('button', { name: 'Use $60.00 as the cash amount' })).toBeDisabled()
+    for (const key of ['-', '4', '0', '=']) fireEvent.keyDown(dialog, { key })
+    await press('Use $20.00 as the cash amount')
+    expect(screen.getByRole('button', { name: 'Card $30.00' })).toBeVisible()
   })
 })
 

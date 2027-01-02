@@ -115,7 +115,3 @@ export {
   paymentsKey,
 } from './usePayments'
 export type { SavePaymentInput } from './usePayments'
-
-// Rewards used after a visit was paid (admin-only refunds).
-export { useRefundsInRange, useRefundReward, useUndoRefund } from './useRewardRefunds'
-export type { RefundInRange, RefundRewardInput } from './useRewardRefunds'
