@@ -22,3 +22,11 @@ dist-ssr
 # Supabase local
 supabase/.branches
 supabase/.temp
+
+# Test output
+coverage
+test-results
+playwright-report
+
+# Playwright sign-ins (local test accounts)
+e2e/.auth

@@ -106,8 +106,8 @@ export function useUpdateCustomer() {
         p_points_balance: input.pointsBalance,
         // Optional arguments default to null in SQL, so "none" is sent as undefined.
         p_birthday: input.birthday ?? undefined,
-        p_lifetime_points: input.lifetimePoints ?? undefined,
-        p_notes: input.notes ?? undefined,
+        p_lifetime_points: input.lifetimePoints,
+        p_notes: input.notes,
       })
       if (error) throw error
       return mapCustomer(data as CustomerRow)

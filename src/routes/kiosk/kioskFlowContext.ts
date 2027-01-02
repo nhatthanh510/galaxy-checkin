@@ -1,4 +1,5 @@
 import { createContext } from 'react'
+import type { Promotion } from '../../lib/useEligiblePromotions'
 import type { Customer, PaymentEntry } from '../../types'
 
 // Shared state for the multi-step kiosk flow. Held in context so steps compose
@@ -14,8 +15,14 @@ export interface FlowState {
   customer: Customer | null // matched known customer, else null
   selectedServiceIds: string[]
   // Cash / card amounts typed on the payment step; saved with the check-in on
-  // the success screen. A split payment is two entries. Empty = step skipped.
+  // the success screen. A split payment is two entries. Empty = nothing to pay
+  // (a reward covered it). With a reward these are the discounted amounts.
   payments: PaymentEntry[]
+  // The price typed on the payment step, before any reward is taken off.
+  priceCents: number
+  // The reward picked on the payment step. Only a choice until the check-in is
+  // created: the success screen redeems it, so backing out never spends points.
+  reward: Promotion | null
 }
 
 export interface FlowContextValue extends FlowState {
@@ -27,10 +34,10 @@ export interface FlowContextValue extends FlowState {
   setConsent: (consent: boolean) => void
   setCustomer: (customer: Customer | null) => void
   toggleService: (serviceId: string) => void
-  // Replace the whole list (the one-tap path: a single amount, cash or card).
   setPayments: (payments: PaymentEntry[]) => void
-  addPayment: (payment: PaymentEntry) => void
-  removePayment: (index: number) => void
+  // Updater allowed, for the same reason as setPhone.
+  setPriceCents: (cents: number | ((current: number) => number)) => void
+  setReward: (reward: Promotion | null) => void
   reset: () => void
 }
 

@@ -23,6 +23,9 @@ import {
 // Max staff-note length; mirrors the DB CHECK in migration 0016.
 const NOTES_MAX = 140
 
+// A failed save / redeem / claim is already shown from the mutation's own error.
+const shownOnScreen = () => {}
+
 // Editable profile form, seeded directly from props (no effect). The parent
 // gates on load and keys this by customer id so it re-initializes per customer.
 export function ProfileForm({ customer }: { customer: Customer }) {
@@ -100,7 +103,6 @@ export function ProfileForm({ customer }: { customer: Customer }) {
   const onClaimBirthday = () => setConfirmingBday(true)
 
   const onSave = async () => {
-    if (!dirty) return
     setSavedMsg(null)
     const updated = await update.mutateAsync({
       id: customer.id,
@@ -133,9 +135,7 @@ export function ProfileForm({ customer }: { customer: Customer }) {
     setConfirmingRedeem(program)
   }
 
-  const doRedeem = async () => {
-    const program = confirmingRedeem
-    if (!program) return
+  const doRedeem = async (program: LoyaltyProgram) => {
     const result = await redeem.mutateAsync({
       customerId: customer.id,
       programId: program.id,
@@ -210,7 +210,7 @@ export function ProfileForm({ customer }: { customer: Customer }) {
         </span>
       </label>
       <div className="mt-4 flex items-center gap-3">
-        <Button onClick={onSave} disabled={update.isPending || !dirty}>
+        <Button onClick={() => void onSave().catch(shownOnScreen)} disabled={update.isPending || !dirty}>
           {update.isPending ? 'Saving…' : 'Save'}
         </Button>
         {!dirty && !savedMsg && !update.isPending && (
@@ -251,11 +251,11 @@ export function ProfileForm({ customer }: { customer: Customer }) {
         )}
         {redeemedMsg && <p className="mt-2 text-sm text-emerald-600">{redeemedMsg}</p>}
         {redeem.error && <p className="mt-2 text-sm text-red-600">{redeem.error.message}</p>}
-        <ConfirmDialog
-          open={confirmingRedeem != null}
-          title="Redeem this reward?"
-          message={
-            confirmingRedeem && (
+        {confirmingRedeem && (
+          <ConfirmDialog
+            open
+            title="Redeem this reward?"
+            message={
               <>
                 Redeem <span className="font-semibold text-slate-800">{confirmingRedeem.name}</span>{' '}
                 for <span className="font-semibold text-slate-800">{customer.name}</span>? This spends{' '}
@@ -263,14 +263,14 @@ export function ProfileForm({ customer }: { customer: Customer }) {
                 {formatReward(confirmingRedeem.rewardType, confirmingRedeem.rewardValue)}) and can't be
                 undone.
               </>
-            )
-          }
-          confirmLabel="Redeem"
-          busy={redeem.isPending}
-          error={redeem.error?.message ?? null}
-          onConfirm={doRedeem}
-          onCancel={() => setConfirmingRedeem(null)}
-        />
+            }
+            confirmLabel="Redeem"
+            busy={redeem.isPending}
+            error={redeem.error?.message ?? null}
+            onConfirm={() => void doRedeem(confirmingRedeem).catch(shownOnScreen)}
+            onCancel={() => setConfirmingRedeem(null)}
+          />
+        )}
       </div>
 
       {/* Birthday discount — mark used this year (hides the reminder). Allowed
@@ -324,7 +324,7 @@ export function ProfileForm({ customer }: { customer: Customer }) {
             confirmLabel={birthdayFirstVisitOnly ? 'Claim anyway' : 'Mark as used'}
             busy={claimBirthday.isPending}
             error={claimBirthday.error?.message ?? null}
-            onConfirm={doClaimBirthday}
+            onConfirm={() => void doClaimBirthday().catch(shownOnScreen)}
             onCancel={() => setConfirmingBday(false)}
           />
         </div>

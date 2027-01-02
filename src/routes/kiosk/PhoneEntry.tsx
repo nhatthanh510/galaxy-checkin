@@ -102,6 +102,7 @@ export function PhoneEntry() {
   // USB/Bluetooth keyboard works alongside the tablet's touch keypad.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return // typed on the calculator
       // Ignore when typing into another field or when a modifier is held. The
       // phone box itself is an input (so it can take a paste) but is driven
       // from here like the keypad.

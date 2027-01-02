@@ -9,7 +9,7 @@ import {
   parseAmountToCents,
 } from '../../lib/money'
 import { localDateFromInput, toDateInputValue } from '../../lib/day'
-import { METHOD_ICON_COLOR, METHOD_LABEL } from '../../lib/payment'
+import { METHOD_ICON_COLOR, METHOD_LABEL, type PaidPart } from '../../lib/payment'
 import { Button } from '../../components/ui/Button'
 import { PaymentMethodIcon } from '../../components/PaymentMethodIcon'
 import { Select } from '../../components/ui/Select'
@@ -21,6 +21,20 @@ import { TextInput } from '../../components/ui/TextInput'
 const METHOD_PILL: Record<PaymentMethod, string> = {
   cash: 'bg-emerald-100 text-emerald-700',
   card: 'bg-sky-100 text-sky-700',
+}
+
+// What a visit was paid, as the "Paid" table cells show it: one line per payment.
+export function PaidLines({ payments }: { payments: PaidPart[] }) {
+  return payments.map((p) => (
+    <span key={p.id} className="flex items-center justify-end gap-1.5 tabular-nums">
+      <PaymentMethodIcon
+        method={p.method}
+        labelled
+        className={`h-4 w-4 ${METHOD_ICON_COLOR[p.method]}`}
+      />
+      <span className="font-semibold text-slate-800">{formatMoneyCents(p.amountCents)}</span>
+    </span>
+  ))
 }
 
 export function MethodPill({ method }: { method: PaymentMethod }) {
@@ -126,9 +140,7 @@ function PaymentForm({
           ? {
               branchId: branchId === NO_BRANCH ? null : branchId,
               // Keep the original time unless the day itself was changed.
-              ...(parsedDay && day !== initialDay
-                ? { paidAt: paidAtForDay(parsedDay) }
-                : {}),
+              ...(parsedDay && day !== initialDay ? { paidAt: paidAtForDay(parsedDay) } : {}),
             }
           : payment
             ? {}
@@ -138,7 +150,8 @@ function PaymentForm({
       })
       onDone()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not save the payment.')
+      // Not `instanceof Error`: a refusal from the database is a plain object.
+      setError((err as Error).message)
     }
   }
 
@@ -369,10 +382,7 @@ export function VisitPaymentsDialog({
           {payments.map((p) => {
             const isEditing = editingId === p.id
             return (
-              <li
-                key={p.id}
-                className={'px-3 py-2.5 ' + (isEditing ? 'bg-brand-50' : 'bg-white')}
-              >
+              <li key={p.id} className={'px-3 py-2.5 ' + (isEditing ? 'bg-brand-50' : 'bg-white')}>
                 <div className="flex items-center gap-3">
                   <MethodPill method={p.method} />
                   <span className="font-semibold tabular-nums text-slate-900">
@@ -400,12 +410,14 @@ export function VisitPaymentsDialog({
                         <button
                           type="button"
                           onClick={() => {
-                            if (isEditing) setEditingId(null)
                             setConfirmingId(null)
                             del.mutate(p.id, { onSuccess: () => setNotice('Payment deleted') })
                           }}
                           disabled={del.isPending}
-                          className={rowButton + ' bg-red-600 text-white hover:bg-red-500 disabled:opacity-50'}
+                          className={
+                            rowButton +
+                            ' bg-red-600 text-white hover:bg-red-500 disabled:opacity-50'
+                          }
                         >
                           Yes, delete
                         </button>

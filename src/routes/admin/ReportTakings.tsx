@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { UNASSIGNED_BRANCH, usePaymentsInRange } from '../../lib/queries'
 import type { ReportBranch, ReportRange } from '../../lib/queries'
 import type { Payment } from '../../types'
-import { localDateFromInput, toDateInputValue } from '../../lib/day'
+import { toDateInputValue } from '../../lib/day'
 import { formatMoneyCents } from '../../lib/money'
 import { Empty, ReportCard } from './reportParts'
 import { VisitPaymentsDialog } from './paymentParts'
@@ -189,8 +189,7 @@ function Figure({
 
 // "Monday, 28 Dec" from a "YYYY-MM-DD" local-day key.
 function formatDay(key: string): string {
-  const d = localDateFromInput(key)
-  if (!d) return key
+  const d = new Date(`${key}T00:00`) // with a time, it is read as local
   // "Friday, 31 Dec" — built from parts so the order is the same in every locale.
   const weekday = d.toLocaleDateString(undefined, { weekday: 'long' })
   const month = d.toLocaleDateString(undefined, { month: 'short' })

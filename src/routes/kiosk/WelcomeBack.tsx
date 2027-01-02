@@ -7,14 +7,13 @@ import { useEligiblePromotions } from '../../lib/useEligiblePromotions'
 import { maskPhone } from '../../lib/phone'
 import { greetingName } from '../../lib/name'
 import { PointsProgressCard } from './PointsProgressCard'
-import { RewardList } from '../../components/RewardList'
 import { useKioskFlow } from './useKioskFlow'
-import { useRewardRedeem } from './useRewardRedeem'
 
 // A customer who already checked in today and typed their number again (usually
-// at the front desk, to pay): not a dead end. They see their points, how close
-// the next reward is, and any reward they can still take (inside the points
-// card) — one reward per visit, so if they already took one today they're told so. No second check-in happens here.
+// at the front desk): not a dead end. They see their points, how close the next
+// reward is, and any reward they could still use. It can't be redeemed here: the
+// visit is already paid, so using one means giving money back, which an admin
+// records against the check-in. No second check-in happens here.
 // Stays until Done; the kiosk-wide idle timeout (with "Still there?") clears it
 // if it's left.
 export function WelcomeBack() {
@@ -22,19 +21,13 @@ export function WelcomeBack() {
   const flow = useKioskFlow()
   const customer = flow.customer
   const status = useTodayStatus(customer?.id ?? null)
-  const { onAct, actingId, redeemed, redeemedAny, error } = useRewardRedeem(
-    customer,
-    flow.setCustomer,
-  )
 
-  // Offered against the current balance. Hidden once a reward was used today
-  // (here or earlier — on the success screen or by staff in the admin).
+  // Against the current balance. Hidden once a reward was used today, and until
+  // the status says so, so one already taken never flashes up.
   const eligible = useEligiblePromotions(customer)
-  // Rewards wait for the status, so one already taken today never flashes up.
-  const rewardUsedEarlier = status.data?.rewardUsedToday === true && !redeemedAny
-  const promotions = status.data && !rewardUsedEarlier ? eligible : []
-  // Once one is taken here, nothing else is offered (one reward per visit).
-  const offered = redeemedAny ? [] : promotions
+  const promotions = status.data && !status.data.rewardUsedToday ? eligible : []
+  // A points reward keeps; a birthday / standing offer may not.
+  const canSave = promotions.every((p) => p.pointsCost > 0)
 
   // Entered without a customer (e.g. a reload): back to the start.
   useEffect(() => {
@@ -48,13 +41,14 @@ export function WelcomeBack() {
   }
 
   const time = status.data?.checkedInAt
-    ? new Date(status.data.checkedInAt).toLocaleTimeString(undefined, {
-        hour: 'numeric',
-        minute: '2-digit',
-        hour12: true,
-      }).toLowerCase()
+    ? new Date(status.data.checkedInAt)
+        .toLocaleTimeString(undefined, {
+          hour: 'numeric',
+          minute: '2-digit',
+          hour12: true,
+        })
+        .toLowerCase()
     : null
-  const canRedeem = promotions.length > 0 && !redeemedAny
   const firstName = greetingName(customer.name)
 
   return (
@@ -65,9 +59,7 @@ export function WelcomeBack() {
         <p className="text-lg font-medium tracking-widest text-white/50 tabular-nums">
           {maskPhone(customer.phone)}
         </p>
-        <h1 className="mt-2 text-4xl font-black tracking-wide">
-          {redeemedAny ? 'Reward redeemed — enjoy!' : `Welcome back, ${firstName}!`}
-        </h1>
+        <h1 className="mt-2 text-4xl font-black tracking-wide">Welcome back, {firstName}!</h1>
         {/* Not an error: they're simply checked in already — a highlighted
             status line, not a warning. */}
         {/* Muted sage, text and check alike (not the New badge's emerald). */}
@@ -88,34 +80,30 @@ export function WelcomeBack() {
         </p>
         <PointsProgressCard
           customer={customer}
-          // 'available' only once the status says no reward was taken today.
-          redeemToday={status.data && !rewardUsedEarlier && !redeemedAny ? 'available' : 'used'}
-          rewardsBelow={redeemed != null || offered.length > 0}
+          redeemToday="used"
+          rewardsBelow={promotions.length > 0}
         />
 
-        {/* Rewards still on offer today (one per visit); after a redeem, the
-            one taken — its row says to show this screen at the front desk. */}
-        <RewardList
-          promotions={offered}
-          redeemed={redeemed}
-          actingId={actingId}
-          error={error}
-          onAct={(promo) => void onAct(promo)}
-        />
+        {promotions.length > 0 && (
+          <div className="mt-6 w-full max-w-md rounded-2xl border border-white/10 bg-white/5 px-5 py-4">
+            <p className="text-2xl font-black text-brand-300">
+              🎁 You have {promotions.map((p) => p.highlight).join(' or ')}
+            </p>
+            <p className="mt-1 text-lg text-white/70">
+              {canSave
+                ? 'Ask our staff to use it today, or save it for your next visit.'
+                : 'Ask our staff to use it today.'}
+            </p>
+          </div>
+        )}
 
         <div className="mt-8 flex flex-col items-center gap-3">
-          <NextButton
-            variant={canRedeem ? 'ghost' : 'primary'}
-            onClick={done}
-            disabled={actingId != null}
-            className="min-w-64"
-          >
-            {canRedeem ? "No thanks, I'm done" : 'Done'}
+          <NextButton onClick={done} className="min-w-64">
+            Done
           </NextButton>
           <button
             type="button"
             onClick={done}
-            disabled={actingId != null}
             className="min-h-12 px-4 text-lg text-white/60 underline-offset-4 hover:text-white hover:underline"
           >
             Not you? <span className="font-semibold text-white/80">Start over</span>

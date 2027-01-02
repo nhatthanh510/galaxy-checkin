@@ -29,7 +29,7 @@ interface KeyProps {
 // finger lands first — so fast (two-thumb) typing on the tablet lost digits.
 // The click handler stays for keyboard / assistive activation, which sends a
 // click with no pointer press before it (detail 0).
-function Key({ onPress, className = '', children, ...rest }: KeyProps) {
+export function Key({ onPress, className = '', children, ...rest }: KeyProps) {
   const onPointerDown = (e: PointerEvent<HTMLButtonElement>) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return
     onPress()

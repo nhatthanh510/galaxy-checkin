@@ -11,7 +11,6 @@ import { PaymentEntry } from './routes/kiosk/PaymentEntry'
 import { Success } from './routes/kiosk/Success'
 import { WelcomeBack } from './routes/kiosk/WelcomeBack'
 import { KioskIdleGuard } from './routes/kiosk/KioskIdleGuard'
-import { BranchSetup } from './routes/kiosk/BranchSetup'
 import { Login } from './routes/Login'
 import { AdminLayout } from './routes/admin/AdminLayout'
 import { CustomersList } from './routes/admin/CustomersList'
@@ -67,14 +66,6 @@ export default function App() {
               {/* Assigning this tablet's branch is admin-only; staff view it
                   read-only in the kiosk header. Wrapped in RequireAdmin so a
                   staff account is bounced with "not authorized". */}
-              <Route
-                path="/kiosk/setup"
-                element={
-                  <RequireAdmin>
-                    <BranchSetup />
-                  </RequireAdmin>
-                }
-              />
               <Route path="/kiosk/name" element={<NameEntry />} />
               <Route path="/kiosk/services" element={<ServiceSelection />} />
               <Route path="/kiosk/payment" element={<PaymentEntry />} />

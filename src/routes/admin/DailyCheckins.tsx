@@ -1,23 +1,16 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { useCheckinsReport, useBranches } from '../../lib/queries'
+import { useCheckinsReport } from '../../lib/queries'
 import type { CheckinReportRow } from '../../lib/queries'
 import { localDateFromInput, toDateInputValue } from '../../lib/day'
 import { tierBadge } from '../../lib/tier'
-import { Select } from '../../components/ui/Select'
 import { TextInput } from '../../components/ui/TextInput'
 import { Pagination } from '../../components/Pagination'
 import { usePagination } from '../../components/usePagination'
 import { DateChip } from './customersListParts'
 import { CopyablePhone } from '../../components/CopyablePhone'
-import { formatMoneyCents } from '../../lib/money'
-import { METHOD_ICON_COLOR } from '../../lib/payment'
-import { PaymentMethodIcon } from '../../components/PaymentMethodIcon'
-import { VisitPaymentsDialog } from './paymentParts'
+import { PaidLines, VisitPaymentsDialog } from './paymentParts'
 
-// Sentinel branch-filter values (the Select needs string values).
-const ALL = '__all__'
-const UNASSIGNED = '__unassigned__'
 const PAGE_SIZE = 25
 
 // Date-range mode for the report.
@@ -31,8 +24,9 @@ const isSameLocalDay = (a: Date, b: Date) =>
 // Admin: the check-ins report — an ACTIVITY view (distinct from the customer
 // list, which is one row per person). Pick a date range and see every visit in a
 // paginated table: a customer who came several times appears once per visit. Day
-// separators break up the rows so it still reads as an activity feed. Search by
-// name/phone, filter by branch, with per-branch stat tiles.
+// separators break up the rows so it still reads as an activity feed. Every
+// branch is listed together (see the Branch column; the Report has the counts per
+// branch). Little sits above the table, so it gets most of an iPad's screen.
 export function DailyCheckins() {
   const dayOffset = (days: number) => {
     const d = new Date()
@@ -46,7 +40,6 @@ export function DailyCheckins() {
   // Custom-range bounds (only used in 'custom' mode). Seeded to the last 7 days.
   const [customFrom, setCustomFrom] = useState<Date>(() => dayOffset(-6))
   const [customTo, setCustomTo] = useState<Date>(() => dayOffset(0))
-  const [branchFilter, setBranchFilter] = useState<string>(ALL)
   const [search, setSearch] = useState('')
   // The visit whose payments dialog is open. Held by id and looked up in `rows`
   // so the dialog shows fresh data after each add / edit / delete refetch.
@@ -62,14 +55,11 @@ export function DailyCheckins() {
   }, [mode, customFrom, customTo])
 
   const { data: rows, isLoading, error } = useCheckinsReport(from, to)
-  const { data: branches } = useBranches(true)
-  const paymentsRow = paymentsFor ? (rows ?? []).find((r) => r.id === paymentsFor) : undefined
+  const paymentsRow = paymentsFor ? rows?.find((r) => r.id === paymentsFor) : undefined
 
-  // Rows after branch + search filters.
+  // Rows after the search filter.
   const visible = useMemo(() => {
     let list = rows ?? []
-    if (branchFilter === UNASSIGNED) list = list.filter((r) => r.branchId == null)
-    else if (branchFilter !== ALL) list = list.filter((r) => r.branchId === branchFilter)
     const q = search.trim().toLowerCase()
     if (q) {
       const digits = q.replace(/\D/g, '')
@@ -80,48 +70,23 @@ export function DailyCheckins() {
       )
     }
     return list
-  }, [rows, branchFilter, search])
-
-  // Per-branch counts across the whole range (independent of the branch filter),
-  // so the stat tiles always show the full breakdown. Unassigned = null branch.
-  const counts = useMemo(() => {
-    const map = new Map<string, number>()
-    let unassigned = 0
-    for (const r of rows ?? []) {
-      if (r.branchId == null) unassigned++
-      else map.set(r.branchId, (map.get(r.branchId) ?? 0) + 1)
-    }
-    return { map, unassigned }
-  }, [rows])
+  }, [rows, search])
 
   const { page, pageCount, pageItems, setPage, canPrev, canNext, total } = usePagination(
     visible,
     PAGE_SIZE,
   )
-  const pageStart = page * PAGE_SIZE
 
   const dayKey = (iso: string) => {
     const d = new Date(iso)
     return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
   }
-  // Per-day visit counts within the current page, shown on each day header.
-  const pageDayCounts = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const r of pageItems) m.set(dayKey(r.createdAt), (m.get(dayKey(r.createdAt)) ?? 0) + 1)
-    return m
-  }, [pageItems])
-
-  const branchOptions = [
-    { value: ALL, label: 'All branches' },
-    ...(branches ?? []).map((b) => ({ value: b.id, label: b.name })),
-    { value: UNASSIGNED, label: 'Unassigned' },
-  ]
 
   // The active filters, as removable chips (label + how to clear it). Shown as a
   // row under the controls so it's always obvious what's narrowing the table —
   // mirrors the customer list. The date chip only appears for a non-default
   // range ('today' is the default, so it isn't shown as a filter); clearing it
-  // returns to Today. Branch/search clear to their defaults.
+  // returns to Today.
   const dateChipLabel = () => {
     switch (mode) {
       case 'yesterday':
@@ -130,15 +95,9 @@ export function DailyCheckins() {
         return 'Date: Last 7 days'
       case 'all':
         return 'Date: All time'
-      case 'custom':
+      default: // custom ('today' has no chip)
         return `Date: ${customFrom.toLocaleDateString()} – ${customTo.toLocaleDateString()}`
-      default:
-        return ''
     }
-  }
-  const branchChipLabel = () => {
-    if (branchFilter === UNASSIGNED) return 'Branch: Unassigned'
-    return `Branch: ${(branches ?? []).find((b) => b.id === branchFilter)?.name ?? 'Selected'}`
   }
   const activeFilters: { key: string; label: string; clear: () => void }[] = [
     search.trim() && {
@@ -151,24 +110,18 @@ export function DailyCheckins() {
       label: dateChipLabel(),
       clear: () => setMode('today'),
     },
-    branchFilter !== ALL && {
-      key: 'branch',
-      label: branchChipLabel(),
-      clear: () => setBranchFilter(ALL),
-    },
   ].filter((x): x is { key: string; label: string; clear: () => void } => Boolean(x))
 
   const clearAllFilters = () => {
     setSearch('')
     setMode('today')
-    setBranchFilter(ALL)
   }
 
   // Reset to page 1 when filters/range change (usePagination clamps, but this
   // snaps back to the top rather than the last valid page of a shorter list).
   const resetKey = `${from ? toDateInputValue(from) : 'all'}|${
     to ? toDateInputValue(to) : 'all'
-  }|${branchFilter}|${search}`
+  }|${search}`
   const [lastResetKey, setLastResetKey] = useState(resetKey)
   if (resetKey !== lastResetKey) {
     setLastResetKey(resetKey)
@@ -177,47 +130,24 @@ export function DailyCheckins() {
 
   return (
     <div className="flex h-full min-w-0 flex-col">
-      <div className="mb-4">
+      <div className="mb-3 flex items-center gap-3">
         <h1 className="text-2xl font-bold">Check-in activity</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Every check-in — who checked in, when, for which services, and at which branch.
-        </p>
+        {/* How many visits the table lists: all its pages, after the search. */}
+        {rows && (
+          <span className="shrink-0 rounded-full bg-brand-600 px-2.5 py-0.5 text-sm font-semibold tabular-nums text-white">
+            {total.toLocaleString()} {total === 1 ? 'visit' : 'visits'}
+          </span>
+        )}
       </div>
 
-      {/* Stat strip: total + per-branch + unassigned as compact one-line pills, so
-          the metrics take a single short band and don't crowd out the table. On
-          mobile it's ONE horizontally-scrollable row (no wrap) to save vertical
-          space; from sm it wraps normally. Always rendered with the same set
-          (Unassigned included even at 0); values show a skeleton while loading. */}
-      <div className="mb-4 -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:overflow-visible sm:px-0 sm:pb-0">
-        <StatTile
-          label="Total"
-          fullLabel="Total check-ins"
-          value={rows?.length ?? 0}
-          accent="brand"
-          loading={isLoading}
-        />
-        {(branches ?? []).map((b, i) => (
-          <StatTile
-            key={b.id}
-            label={b.name}
-            value={counts.map.get(b.id) ?? 0}
-            accent={BRANCH_ACCENTS[i % BRANCH_ACCENTS.length]}
-            loading={isLoading}
-          />
-        ))}
-        <StatTile label="Unassigned" value={counts.unassigned} accent="slate" loading={isLoading} />
-      </div>
-
-      {/* Controls. On xl+ everything sits on one line (search grows, date presets,
-          branch pinned right); below xl it wraps so the date presets keep their
-          full width (avoids the segmented control squeezing on iPad-width). */}
-      <div className="mb-4 flex flex-col gap-3 xl:flex-row xl:items-center">
+      {/* Search and date presets share a line where they fit, else the search goes
+          above (iPad with the menu open). */}
+      <div className="mb-3 flex flex-wrap items-center gap-3">
         <TextInput
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search by name or phone…"
-          className="w-full xl:max-w-xs"
+          className="min-w-56 flex-1"
         />
         {/* Date presets + (Custom) pickers. */}
         <div className="flex flex-wrap items-center gap-3">
@@ -265,14 +195,6 @@ export function DailyCheckins() {
             </div>
           )}
         </div>
-        {/* Branch filter — pinned right on xl. */}
-        <Select
-          value={branchFilter}
-          aria-label="Filter by branch"
-          options={branchOptions}
-          onChange={setBranchFilter}
-          className="w-full sm:w-56 xl:ml-auto xl:w-44"
-        />
       </div>
 
       {/* Active-filter chips — one removable pill per active filter, so it's
@@ -316,14 +238,6 @@ export function DailyCheckins() {
       {/* Keep the table up if a background refresh fails; the next one retries. */}
       {rows && (
         <>
-          <p className="mb-2 text-sm text-slate-500">
-            Showing{' '}
-            <span className="font-medium text-slate-700">
-              {total === 0 ? 0 : pageStart + 1}–{pageStart + pageItems.length}
-            </span>{' '}
-            of <span className="font-medium text-slate-700">{total}</span> visits
-          </p>
-
           <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-slate-200 bg-white">
             <table className="w-full text-left text-sm">
               <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-slate-500 shadow-sm">
@@ -347,7 +261,7 @@ export function DailyCheckins() {
                       key={r.id}
                       row={r}
                       showDay={showDay}
-                      dayCount={pageDayCounts.get(dayKey(r.createdAt)) ?? 0}
+                      dayCount={pageItems.filter((x) => dayKey(x.createdAt) === dayKey(r.createdAt)).length}
                       onPayments={() => setPaymentsFor(r.id)}
                     />
                   )
@@ -355,7 +269,7 @@ export function DailyCheckins() {
                 {pageItems.length === 0 && (
                   <tr>
                     <td colSpan={5} className="px-4 py-16 text-center text-slate-400">
-                      {search.trim() || branchFilter !== ALL
+                      {search.trim()
                         ? 'No check-ins match your filters in this range.'
                         : 'No check-ins in this range.'}
                     </td>
@@ -481,9 +395,10 @@ function ActivityRows({
             <span className="text-slate-400">—</span>
           )}
         </td>
-        <td className="whitespace-nowrap px-2 py-3 text-right align-middle sm:px-4 sm:text-left">
+        {/* A long branch name wraps below xl, so Paid isn't pushed off an iPad. */}
+        <td className="px-2 py-3 text-right align-middle sm:px-4 sm:text-left xl:whitespace-nowrap">
           {r.branchName ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600">
+            <span className="inline-flex items-center gap-1 rounded-2xl bg-slate-100 px-2 py-1 text-xs font-medium text-slate-600">
               <span aria-hidden>📍</span>
               {r.branchName}
             </span>
@@ -503,67 +418,12 @@ function ActivityRows({
             {r.payments.length === 0 ? (
               <span className="text-sm font-medium text-brand-600">+ Add</span>
             ) : (
-              r.payments.map((p) => (
-                <span
-                  key={p.id}
-                  className="flex items-center justify-end gap-1.5 text-sm tabular-nums text-slate-700"
-                >
-                  <PaymentMethodIcon
-                    method={p.method}
-                    labelled
-                    className={`h-4 w-4 ${METHOD_ICON_COLOR[p.method]}`}
-                  />
-                  <span className="font-semibold">{formatMoneyCents(p.amountCents)}</span>
-                </span>
-              ))
+              <PaidLines payments={r.payments} />
             )}
           </button>
         </td>
       </tr>
     </>
-  )
-}
-
-const BRANCH_ACCENTS = ['sky', 'violet', 'pink', 'amber'] as const
-type Accent = 'brand' | 'slate' | (typeof BRANCH_ACCENTS)[number]
-
-// A compact stat tile: a coloured dot, the number, then the label — all on ONE
-// line so the whole metrics strip is short and doesn't push the table down. The
-// number swaps to a skeleton while loading (fixed min-width so it doesn't jump).
-function StatTile({
-  label,
-  fullLabel,
-  value,
-  accent,
-  loading = false,
-}: {
-  label: string
-  fullLabel?: string
-  value: number
-  accent: Accent
-  loading?: boolean
-}) {
-  const dot: Record<Accent, string> = {
-    brand: 'bg-brand-500',
-    slate: 'bg-slate-400',
-    sky: 'bg-sky-500',
-    violet: 'bg-violet-500',
-    pink: 'bg-pink-500',
-    amber: 'bg-amber-500',
-  }
-  return (
-    <div className="flex shrink-0 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 sm:min-w-0">
-      <span className={`h-2 w-2 shrink-0 rounded-full ${dot[accent]}`} />
-      {loading ? (
-        <span className="h-5 w-6 animate-pulse rounded bg-slate-200" />
-      ) : (
-        <span className="text-lg font-bold leading-none tabular-nums text-slate-800">{value}</span>
-      )}
-      <span className="truncate text-xs font-medium text-slate-500">
-        <span className={fullLabel ? 'sm:hidden' : ''}>{label}</span>
-        {fullLabel && <span className="hidden sm:inline">{fullLabel}</span>}
-      </span>
-    </div>
   )
 }
 

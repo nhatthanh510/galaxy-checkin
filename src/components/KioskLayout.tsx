@@ -1,29 +1,30 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useKioskFlow } from '../routes/kiosk/useKioskFlow'
 import { useRefreshCustomerOnFocus } from '../routes/kiosk/useRefreshCustomerOnFocus'
 import { useAuth } from '../lib/auth/useAuth'
-import { useDeviceBranch } from '../lib/queries'
+import { Calculator, type CalculatorTarget } from './Calculator'
 
-interface KioskLayoutOptions {
-  showStartOver?: boolean
-}
-
-interface KioskLayoutProps extends KioskLayoutOptions {
+interface KioskLayoutProps {
   children: ReactNode
+  showStartOver?: boolean
+  // On a screen that takes an amount: lets the calculator fill it in.
+  calculatorTarget?: CalculatorTarget
 }
 
 // Shared dark kiosk shell. Provides a persistent "Start over" path so no screen
 // is a dead end, and resets flow state on the way out. Steps render their own
 // back arrow (BackButton) next to their title. Rewards are offered on the
 // success screen (after check-in), not from this shell.
-export function KioskLayout({ children, showStartOver = true }: KioskLayoutProps) {
+export function KioskLayout({
+  children,
+  showStartOver = true,
+  calculatorTarget,
+}: KioskLayoutProps) {
   const navigate = useNavigate()
   const { reset } = useKioskFlow()
   const { isAdmin, signOut } = useAuth()
-  // This tablet's assigned branch — shown to staff so it's clear where check-ins
-  // are being recorded, with a link to re-assign. Null = unassigned (branchless).
-  const { branch: deviceBranch } = useDeviceBranch()
+  const [calculating, setCalculating] = useState(false)
 
   // Reflect external redeems (e.g. from the admin side) on the active kiosk
   // customer when the tab regains focus.
@@ -39,30 +40,10 @@ export function KioskLayout({ children, showStartOver = true }: KioskLayoutProps
     navigate('/login', { replace: true })
   }
 
-  // This tablet's branch chip. Read-only for staff; only an admin can change it
-  // (admin-gated setup screen). The branch NAME is highlighted so it stands out.
-  const branchChip = isAdmin ? (
-    <Link
-      to="/kiosk/setup"
-      className="inline-flex items-center gap-1.5 rounded-xl bg-white/5 px-3 py-1.5 text-sm font-medium text-white/60 hover:bg-white/10"
-      title="Set which branch this tablet is at (admin)"
-    >
-      <BranchLabel name={deviceBranch?.name ?? null} />
-      <span className="text-white/30">· change</span>
-    </Link>
-  ) : (
-    <span
-      className="inline-flex items-center rounded-xl bg-white/5 px-3 py-1.5 text-sm font-medium text-white/60"
-      title="This tablet's branch"
-    >
-      <BranchLabel name={deviceBranch?.name ?? null} />
-    </span>
-  )
-
   return (
     <div className="h-full min-h-0 flex flex-col bg-[#0b0b12] text-white">
       <header className="px-4 py-3 sm:px-8 sm:py-5">
-        {/* Top row: logo + (branch on sm+) + Start over / Admin / Sign out. */}
+        {/* Logo + Calculator / Start over / Admin / Sign out. */}
         <div className="flex items-center justify-between gap-2">
           {/* Logo sits on a light chip so the dark-brown mark stays readable on
               the near-black kiosk header. */}
@@ -70,9 +51,27 @@ export function KioskLayout({ children, showStartOver = true }: KioskLayoutProps
             <img src="/logo.png" alt="Galaxy Nails" className="h-6 w-auto sm:h-8" />
           </div>
           <div className="flex items-center justify-end gap-2 sm:gap-3">
-            {/* Branch is inline here on tablet/desktop; on mobile it moves to its
-                own row below (see mobile-only block). */}
-            <div className="hidden min-w-0 sm:block">{branchChip}</div>
+            <button
+              type="button"
+              aria-label="Calculator"
+              onClick={() => setCalculating(true)}
+              className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-white/5 px-3 py-2 text-sm font-medium text-white/70 hover:bg-white/10 sm:px-5 sm:py-3 sm:text-base"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="size-5"
+              >
+                <rect x="5" y="3" width="14" height="18" rx="2.5" />
+                <path d="M8.5 7h7M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01M8.5 16.5h.01M12 16.5h.01M15.5 16.5h.01" />
+              </svg>
+              <span className="hidden sm:inline">Calculator</span>
+            </button>
             {showStartOver && (
               <button
                 type="button"
@@ -99,30 +98,13 @@ export function KioskLayout({ children, showStartOver = true }: KioskLayoutProps
             </button>
           </div>
         </div>
-
-        {/* Mobile only: branch on its own line under the logo. */}
-        <div className="mt-2 flex sm:hidden">{branchChip}</div>
       </header>
       {/* The document is locked on the kiosk (html.kiosk-lock), so a screen
           taller than the viewport scrolls here instead — without chaining. */}
       <main className="min-h-0 flex-1 flex flex-col overflow-y-auto overscroll-contain px-4 pb-10 sm:px-8">{children}</main>
-    </div>
-  )
-}
-
-// "📍 This tablet: <branch>" with the branch NAME highlighted so it stands out.
-// Shows a muted "Not set" when the tablet has no branch assigned.
-function BranchLabel({ name }: { name: string | null }) {
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span aria-hidden>📍</span>
-      {name ? (
-        <span className="rounded-md bg-brand-500/20 px-2 py-0.5 font-semibold text-brand-200">
-          {name}
-        </span>
-      ) : (
-        <span className="text-white/40">Not set</span>
+      {calculating && (
+        <Calculator target={calculatorTarget} onClose={() => setCalculating(false)} />
       )}
-    </span>
+    </div>
   )
 }

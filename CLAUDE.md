@@ -87,26 +87,44 @@ Each step is its own route/screen. Dark theme, large touch targets, big NEXT but
 4b. **Payment** (`/kiosk/payment`, after services, **required — no skip**) — "How much did
    you pay today?" Two columns like the phone screen: the **left** has the amount (shown
    very large; max `$999.99`), one line of guidance ("Type the amount" → "How did you
-   pay?") and two **Cash** / **Card** tiles (compact icon-beside-word style; Cash is a
-   green tile, Card a brown one, each with its drawn icon, `PaymentMethodIcon`); the
-   **right** is the keypad (cash-register style: `4550` → `$45.50`). The tiles are flat
-   grey until an amount is typed, then take their colour (no animation, no numbered
-   steps). Tapping a tile records the amount and goes to the success screen. An outlined
-   "Split between cash and card" button opens split mode (up to 4 parts as chips under the
-   tiles, and a pinned bottom bar with the split's own total, a red-outlined "Cancel
-   split" and NEXT). Entries stay in the flow state and are saved right after the check-in
+   pay?") and two big tiles, **Cash** (green) and **Card** (brown): nearly every payment is
+   one of these, so they lead. A small, quiet **Split cash + card** button sits under them.
+   The **right** is the keypad (cash-register style: `4550` → `$45.50`). All three are flat
+   grey until an amount is typed (no animation, no numbered steps). Cash or Card records the
+   amount and goes to the success screen. Split
+   opens two boxes, Cash and Card: type one and the other fills in with the rest, so they
+   always add up; a bottom bar has a red-outlined "Cancel split" (back to the price) and
+   NEXT. Entries stay in the flow state and are saved right after the check-in
    is created (`record_checkin_payments` RPC). No totals are shown on the kiosk.
+   **Rewards are offered here** (points redeem / birthday / standing promo, one per visit),
+   before the money is recorded, so the saved payment is the discounted one. Everyone types
+   the **full price**; a customer who has a reward is asked **after** the Cash / Card tap
+   (`RewardPrompt`: "Use a reward today?"), with the amount to pay on each reward, "No thanks"
+   and Back. One tap there finishes the step. With a reward the amount to pay is rounded to a
+   **whole dollar** (.50 and up rounds up: `amountAfterReward` in `src/lib/reward.ts`); at $0
+   no payment is saved.
+   Eligibility uses the customer as they will be after this check-in (`previewCustomer`), so
+   9 points already unlocks a 10-point reward. Picking a reward only selects it
+   (`flow.reward`): points are spent on the success screen. In a split the
+   question comes after the Split tap, and the two boxes divide what is left to pay.
 5. **Success** — green check, "You have checked in successfully!", and the customer's
-   points. The check-in is created here (status `waiting`, +1 point), then any reward
-   the customer is now eligible for (points redeem / birthday / standing promo) is shown
-   **inline with a Redeem/Claim button**, evaluated against the post-check-in balance —
-   so a customer who arrives at 9 points and needs 10 checks in to 10 and can redeem
-   immediately. Stays until **Done** (no per-screen countdown).
+   points. The check-in is created here (status `waiting`, +1 point), then the reward picked
+   on the payment step is redeemed and shown as "✓ Redeemed". No rewards are offered here
+   (the payment is already recorded). If the redeem fails, the check-in and payment stand and
+   a notice offers "Try again". Stays until **Done** (no per-screen countdown).
 
 **Returning the same day**: a known customer who already checked in today and enters
-their number again goes to `/kiosk/welcome-back` — points, tier, and any reward they can
-still take (hidden if they already took one today: one reward per visit, via the
-`customer_today_status` RPC, migration `0018`). No second check-in.
+their number again goes to `/kiosk/welcome-back` — points, tier, and any reward they could
+still use, with "Ask our staff to use it today" (hidden if they already took one today: one
+reward per visit, via the `customer_today_status` RPC, migration `0018`). It has no Redeem
+button: the visit is already paid, so staff redeem it on the customer page and correct the
+payment on Check-ins (see **Forgotten rewards**). No second check-in.
+
+**Calculator**: a button in the kiosk header (`Calculator.tsx`, rules in `src/lib/calculator.ts`)
+opens a simple calculator over any step. On the payment step the result can be put in as the
+price, or as the cash / card amount in a split. It closes itself after 2 min untouched. The
+header no longer shows or changes the tablet's branch: an admin sets that with "This device" on
+Admin → Branches, and check-ins still record it.
 
 **Idle timeout**: one kiosk-wide timer (`KioskIdleGuard`) — after 2 min untouched on any
 step, a "Still there?" prompt counts down 15 s, then the flow resets to the phone screen.
@@ -182,6 +200,14 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
 - `yarn dev` — start the Vite dev server
 - `yarn build` — production build
 - `yarn lint` / `yarn typecheck` — lint and type-check
+- `yarn test` / `yarn test:watch` / `yarn test:coverage` — unit and component tests (Vitest,
+  `src/**/*.test.ts(x)`, no database: `src/test/fakeSupabase.ts` stands in for the client).
+  Coverage must stay at 100% on the files listed in `vitest.config.ts` (the payment and
+  reward feature); add a file to that list when it gets tests.
+- `yarn test:e2e` — Playwright tests in `e2e/` against the **local** stack (`yarn db:start`
+  first; once per machine: `npx playwright install chromium --only-shell`). They start their own
+  dev server on port 5199, always point it at the local database, and only create / delete rows
+  named `E2E …`. Includes a check that only an admin can read or change payments.
 - `yarn db:start` / `yarn db:stop` / `yarn db:status` — local Supabase in **Docker**
   (CLI is a devDependency; config in `supabase/config.jsonc`, ports 553xx)
 - `yarn db:reset` — wipe the local DB and re-apply migrations + seeds
@@ -301,6 +327,12 @@ transitive dev dep declares an overly narrow Node range; installs work with plai
     counts on the visit's day). Hooks in `src/lib/queries/usePayments.ts`, the shared dialog in
     `src/routes/admin/paymentParts.tsx`, money in cents (`formatMoneyCents`). The same-day
     welcome-back path has no payment step.
+  - **Forgotten rewards** (used AFTER the visit was paid): two separate, manual steps, on
+    purpose. Redeeming (or marking the birthday used) on the customer page only changes the
+    points / yearly claim and never touches a payment. The payment is corrected in **one
+    place**: Check-ins → **Paid** → Edit. There is no refund record and no automatic
+    adjustment; a linked refund feature was built and removed as too complicated, so don't
+    add one back unless asked.
   - **Not yet built**: staff live queue / status transitions, and awarding points on
     `completed` (points are currently granted at check-in, not completion).
 - The directory layout above still holds, now with `src/routes/admin/` and `src/lib/auth/`.

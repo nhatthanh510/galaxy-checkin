@@ -21,7 +21,7 @@ interface PointsProgressCardProps {
 //   reward list below → just the quiet "7 more visits to 20% off"
 //   used today        → "$10 off saved for your next visit" (gold)
 //   nothing reached   → "5 more visits to $10 off" (white)
-// Redeeming happens in the RewardList under the card, not here.
+// The reward itself is shown under the card, not here.
 //
 // Colour roles (keep them this way): gold = something you have / can use,
 // white = the balance and the main fact, grey = what's next. Green is only the
@@ -48,7 +48,8 @@ export function PointsProgressCard({ customer, redeemToday, rewardsBelow }: Poin
     const n = p.pointsPerReward - balance
     return `${n} more ${n === 1 ? 'visit' : 'visits'} to ${reward(p)}`
   }
-  const pctOf = (points: number) => (top > 0 ? Math.min(100, (points / top) * 100) : 0)
+  // Only used by the bar, which needs at least one reward (so top > 0).
+  const pctOf = (points: number) => Math.min(100, (points / top) * 100)
 
   // Tier badge only for an earned standing: "New member" next to "Welcome back"
   // reads as a contradiction, so the New tier shows nothing.

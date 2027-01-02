@@ -7,8 +7,6 @@ const IDLE_SECONDS = 120
 // How long "Still there?" then counts down before the kiosk starts over, so the
 // reset comes IDLE_SECONDS + WARNING_SECONDS after the last touch.
 const WARNING_SECONDS = 15
-// Screens the idle timeout leaves alone (admin-only branch setup).
-const EXEMPT_PATHS = new Set(['/kiosk/setup'])
 
 // The kiosk's one idle timeout, for every step: after IDLE_SECONDS untouched a
 // "Still there?" prompt counts down WARNING_SECONDS, then the kiosk clears the
@@ -32,7 +30,7 @@ export function KioskIdleGuard() {
     navigate('/', { replace: true })
   }, [resetFlow, navigate])
 
-  const atRest = (pathname === '/' && flow.phone === '') || EXEMPT_PATHS.has(pathname)
+  const atRest = pathname === '/' && flow.phone === ''
   const warningShown = warningLeft !== null
 
   // Arm the idle wait, re-arming on every tap / key. While the warning shows,
